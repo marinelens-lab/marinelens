@@ -1,0 +1,132 @@
+import hmac
+import io
+import json
+import os
+import threading
+from pathlib import Path
+
+import numpy as np
+import torch
+from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, UploadFile
+from PIL import Image, UnidentifiedImageError
+
+from algorithm.adapters import CLASSES, MODELS, environment, load, predict, sha256
+
+app = FastAPI(title="MarineLens algorithm", version="0.1.0")
+LOCK = threading.Lock()  # One controlled inference at a time per process.
+MODEL_DIR = Path(os.environ.get("MODEL_DIR", "weights")).resolve()
+MANIFEST = Path(os.environ.get("MODEL_MANIFEST", str(MODEL_DIR / "registry.json")))
+DEVICE = os.environ.get("INFERENCE_DEVICE", "cpu")
+TEST_MODE = os.environ.get("TEST_MODE", "false").lower() == "true"
+TOKEN = os.environ.get("ALGORITHM_TOKEN", "local-internal-only")
+torch.set_num_threads(int(os.environ.get("TORCH_THREADS", "4")))
+_cache = {}  # Single resident weight; prevents three large models exhausting GPU.
+_verified = {}
+
+
+def authorized(x_internal_token: str = Header(default="")):
+    if not hmac.compare_digest(TOKEN, x_internal_token):
+        raise HTTPException(403, "invalid internal token")
+
+
+def entries():
+    try:
+        document = json.loads(MANIFEST.read_text())
+        return document["models"]
+    except FileNotFoundError:
+        return []
+    except (ValueError, KeyError, TypeError):
+        raise HTTPException(503, "model registry invalid; inspect registry.json")
+
+
+def state(entry):
+    result = {"model_id": entry.get("model_id"), "weight_version": entry.get("weight_version"), "sha256": entry.get("sha256"), "ready": False}
+    try:
+        path = (MODEL_DIR / entry["artifact"]).resolve()
+        if not path.is_relative_to(MODEL_DIR) or not path.is_file():
+            raise ValueError("weight file missing or outside model directory")
+        if entry["model_id"] not in MODELS or entry.get("classes") != list(CLASSES) or entry.get("provenance") != "ruod-finetuned":
+            raise ValueError("expected registered RUOD ten-class fine-tuned model")
+        signature = (str(path), path.stat().st_mtime_ns, path.stat().st_size, entry["sha256"])
+        if signature not in _verified:
+            if sha256(path) != entry["sha256"]:
+                raise ValueError("weight sha256 mismatch")
+            _verified[signature] = True
+        result.update(ready=True, path=str(path))
+    except (KeyError, ValueError, OSError) as exc:
+        result["reason"] = str(exc)
+    return result
+
+
+@app.get("/health")
+def health():
+    return {"status": "ok", "device": DEVICE, "test_mode": TEST_MODE}
+
+
+@app.get("/v1/models", dependencies=[Depends(authorized)])
+def models():
+    result = []
+    configured = {e["model_id"]: e for e in entries()}
+    for mid in MODELS:
+        item = state(configured[mid]) if mid in configured else {"model_id": mid, "ready": False, "reason": "待训练：未注册 RUOD 权重"}
+        item.pop("path", None)
+        result.append(item)
+    if TEST_MODE:
+        result.extend({"model_id": mid, "weight_version": "fixture-1", "sha256": "0" * 64, "ready": True, "provenance": "fixture"}
+                      for mid in ("fixture-a", "fixture-b", "fixture-fail"))
+    return result
+
+
+@app.post("/v1/infer", dependencies=[Depends(authorized)])
+def infer(request_id: str = Form(...), image_id: str = Form(...), model_id: str = Form(...), weight_version: str = Form(...),
+          confidence: float = Form(.25), file: UploadFile = File(...)):
+    if not 0 <= confidence <= 1:
+        raise HTTPException(422, "confidence outside [0,1]")
+    raw = file.file.read(10 * 1024 * 1024 + 1)
+    if not raw or len(raw) > 10 * 1024 * 1024:
+        raise HTTPException(413, "empty or oversized image")
+    try:
+        image = Image.open(io.BytesIO(raw))
+        w, h = image.size
+        if image.format not in ("PNG", "JPEG") or w * h > 25_000_000:
+            raise HTTPException(422, "unsupported format or dimensions")
+        image.load()
+        bgr = np.array(image.convert("RGB"))[:, :, ::-1].copy()  # Raw original pixel orientation.
+    except (UnidentifiedImageError, OSError, Image.DecompressionBombError):
+        raise HTTPException(422, "damaged image")
+    fixture = TEST_MODE and model_id in ("fixture-a", "fixture-b", "fixture-fail")
+    with LOCK:
+        if fixture:
+            if weight_version != "fixture-1":
+                raise HTTPException(409, "fixture weight version mismatch")
+            if model_id == "fixture-fail":
+                raise HTTPException(503, "explicit service failure fixture")
+            boxes = [{"id": "fixture-box", "class_id": 4 if model_id == "fixture-a" else 3,
+                      "class_name": "fish" if model_id == "fixture-a" else "starfish", "confidence": .8,
+                      "xyxy": [w * .1, h * .2, w * .6, h * .7], "source": "model"}]
+            elapsed, digest, provenance = 1.0, "0" * 64, "fixture"
+        else:
+            match = next((e for e in entries() if e.get("model_id") == model_id and e.get("weight_version") == weight_version), None)
+            if not match:
+                raise HTTPException(409, "model/weight not registered")
+            status = state(match)
+            if not status["ready"]:
+                raise HTTPException(409, status.get("reason", "weight not ready"))
+            key = (model_id, weight_version, status["sha256"])
+            if key not in _cache:
+                _cache.clear()
+                if torch.cuda.is_available():
+                    torch.cuda.empty_cache()
+                model = load(model_id, status["path"])
+                names = [model.names[i] for i in range(len(model.names))]
+                if names != list(CLASSES):
+                    raise HTTPException(409, "checkpoint classes are not RUOD ten classes; COCO initialization cannot serve underwater detection")
+                predict(model, bgr, device=DEVICE)  # Warm-up excluded from result time.
+                _cache[key] = model
+            boxes, elapsed = predict(_cache[key], bgr, device=DEVICE, conf=confidence)
+            digest, provenance = status["sha256"], "real"
+    return {"request_id": request_id, "image_id": image_id, "width": w, "height": h, "model_id": model_id,
+            "weight_version": weight_version, "weight_sha256": digest, "detections": boxes, "elapsed_ms": elapsed,
+            "status": "completed", "error": None, "provenance": provenance,
+            "metadata": {"coordinate_format": "xyxy-original-pixels", "runtime": environment(DEVICE),
+                         "note": "Live task processing time, not an offline leaderboard benchmark"}}

@@ -1,0 +1,25 @@
+server:
+  address: ${BIND_ADDRESS:127.0.0.1}
+  port: ${BACKEND_PORT:8080}
+spring:
+  datasource:
+    url: ${DB_URL:jdbc:mysql://127.0.0.1:3307/marinelens?connectionTimeZone=UTC}
+    username: ${DB_USER:marinelens}
+    password: ${DB_PASSWORD:local-development-only}
+    hikari:
+      maximum-pool-size: 5
+  servlet:
+    multipart:
+      max-file-size: 12MB
+      max-request-size: 130MB
+  jackson:
+    time-zone: UTC
+app:
+  storage: ${STORAGE_DIR:../runtime/storage}
+  algorithm-url: ${ALGORITHM_URL:http://127.0.0.1:8000}
+  algorithm-token: ${ALGORITHM_TOKEN:local-internal-only}
+  import-token: ${IMPORT_TOKEN:local-import-only}
+  test-mode: ${TEST_MODE:false}
+  queue-enabled: ${QUEUE_ENABLED:true}
+  task-timeout-seconds: ${TASK_TIMEOUT_SECONDS:180}
+  lease-seconds: ${TASK_LEASE_SECONDS:240}

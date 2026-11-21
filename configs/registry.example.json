@@ -1,0 +1,5 @@
+{
+  "schema_version": 1,
+  "models": [],
+  "note": "由 scripts/register_weight.py 校验已训练权重后生成条目；COCO 初始化不能作为 RUOD 可用权重"
+}
