@@ -40,14 +40,28 @@ def entries():
 
 
 def state(entry):
-    result = {"model_id": entry.get("model_id"), "weight_version": entry.get("weight_version"), "sha256": entry.get("sha256"), "ready": False}
+    result = {
+        "model_id": entry.get("model_id"),
+        "weight_version": entry.get("weight_version"),
+        "sha256": entry.get("sha256"),
+        "ready": False,
+    }
     try:
         path = (MODEL_DIR / entry["artifact"]).resolve()
         if not path.is_relative_to(MODEL_DIR) or not path.is_file():
             raise ValueError("weight file missing or outside model directory")
-        if entry["model_id"] not in MODELS or entry.get("classes") != list(CLASSES) or entry.get("provenance") != "ruod-finetuned":
+        if (
+            entry["model_id"] not in MODELS
+            or entry.get("classes") != list(CLASSES)
+            or entry.get("provenance") != "ruod-finetuned"
+        ):
             raise ValueError("expected registered RUOD ten-class fine-tuned model")
-        signature = (str(path), path.stat().st_mtime_ns, path.stat().st_size, entry["sha256"])
+        signature = (
+            str(path),
+            path.stat().st_mtime_ns,
+            path.stat().st_size,
+            entry["sha256"],
+        )
         if signature not in _verified:
             if sha256(path) != entry["sha256"]:
                 raise ValueError("weight sha256 mismatch")
@@ -68,18 +82,36 @@ def models():
     result = []
     configured = {e["model_id"]: e for e in entries()}
     for mid in MODELS:
-        item = state(configured[mid]) if mid in configured else {"model_id": mid, "ready": False, "reason": "待训练：未注册 RUOD 权重"}
+        item = (
+            state(configured[mid])
+            if mid in configured
+            else {"model_id": mid, "ready": False, "reason": "待训练：未注册 RUOD 权重"}
+        )
         item.pop("path", None)
         result.append(item)
     if TEST_MODE:
-        result.extend({"model_id": mid, "weight_version": "fixture-1", "sha256": "0" * 64, "ready": True, "provenance": "fixture"}
-                      for mid in ("fixture-a", "fixture-b", "fixture-fail"))
+        result.extend(
+            {
+                "model_id": mid,
+                "weight_version": "fixture-1",
+                "sha256": "0" * 64,
+                "ready": True,
+                "provenance": "fixture",
+            }
+            for mid in ("fixture-a", "fixture-b", "fixture-fail")
+        )
     return result
 
 
 @app.post("/v1/infer", dependencies=[Depends(authorized)])
-def infer(request_id: str = Form(...), image_id: str = Form(...), model_id: str = Form(...), weight_version: str = Form(...),
-          confidence: float = Form(.25), file: UploadFile = File(...)):
+def infer(
+    request_id: str = Form(...),
+    image_id: str = Form(...),
+    model_id: str = Form(...),
+    weight_version: str = Form(...),
+    confidence: float = Form(0.25),
+    file: UploadFile = File(...),
+):
     if not 0 <= confidence <= 1:
         raise HTTPException(422, "confidence outside [0,1]")
     raw = file.file.read(10 * 1024 * 1024 + 1)
@@ -91,7 +123,9 @@ def infer(request_id: str = Form(...), image_id: str = Form(...), model_id: str 
         if image.format not in ("PNG", "JPEG") or w * h > 25_000_000:
             raise HTTPException(422, "unsupported format or dimensions")
         image.load()
-        bgr = np.array(image.convert("RGB"))[:, :, ::-1].copy()  # Raw original pixel orientation.
+        bgr = np.array(image.convert("RGB"))[
+            :, :, ::-1
+        ].copy()  # Raw original pixel orientation.
     except (UnidentifiedImageError, OSError, Image.DecompressionBombError):
         raise HTTPException(422, "damaged image")
     fixture = TEST_MODE and model_id in ("fixture-a", "fixture-b", "fixture-fail")
@@ -101,12 +135,27 @@ def infer(request_id: str = Form(...), image_id: str = Form(...), model_id: str 
                 raise HTTPException(409, "fixture weight version mismatch")
             if model_id == "fixture-fail":
                 raise HTTPException(503, "explicit service failure fixture")
-            boxes = [{"id": "fixture-box", "class_id": 4 if model_id == "fixture-a" else 3,
-                      "class_name": "fish" if model_id == "fixture-a" else "starfish", "confidence": .8,
-                      "xyxy": [w * .1, h * .2, w * .6, h * .7], "source": "model"}]
+            boxes = [
+                {
+                    "id": "fixture-box",
+                    "class_id": 4 if model_id == "fixture-a" else 3,
+                    "class_name": "fish" if model_id == "fixture-a" else "starfish",
+                    "confidence": 0.8,
+                    "xyxy": [w * 0.1, h * 0.2, w * 0.6, h * 0.7],
+                    "source": "model",
+                }
+            ]
             elapsed, digest, provenance = 1.0, "0" * 64, "fixture"
         else:
-            match = next((e for e in entries() if e.get("model_id") == model_id and e.get("weight_version") == weight_version), None)
+            match = next(
+                (
+                    e
+                    for e in entries()
+                    if e.get("model_id") == model_id
+                    and e.get("weight_version") == weight_version
+                ),
+                None,
+            )
             if not match:
                 raise HTTPException(409, "model/weight not registered")
             status = state(match)
@@ -120,13 +169,30 @@ def infer(request_id: str = Form(...), image_id: str = Form(...), model_id: str 
                 model = load(model_id, status["path"])
                 names = [model.names[i] for i in range(len(model.names))]
                 if names != list(CLASSES):
-                    raise HTTPException(409, "checkpoint classes are not RUOD ten classes; COCO initialization cannot serve underwater detection")
+                    raise HTTPException(
+                        409,
+                        "checkpoint classes are not RUOD ten classes; COCO initialization cannot serve underwater detection",
+                    )
                 predict(model, bgr, device=DEVICE)  # Warm-up excluded from result time.
                 _cache[key] = model
             boxes, elapsed = predict(_cache[key], bgr, device=DEVICE, conf=confidence)
             digest, provenance = status["sha256"], "real"
-    return {"request_id": request_id, "image_id": image_id, "width": w, "height": h, "model_id": model_id,
-            "weight_version": weight_version, "weight_sha256": digest, "detections": boxes, "elapsed_ms": elapsed,
-            "status": "completed", "error": None, "provenance": provenance,
-            "metadata": {"coordinate_format": "xyxy-original-pixels", "runtime": environment(DEVICE),
-                         "note": "Live task processing time, not an offline leaderboard benchmark"}}
+    return {
+        "request_id": request_id,
+        "image_id": image_id,
+        "width": w,
+        "height": h,
+        "model_id": model_id,
+        "weight_version": weight_version,
+        "weight_sha256": digest,
+        "detections": boxes,
+        "elapsed_ms": elapsed,
+        "status": "completed",
+        "error": None,
+        "provenance": provenance,
+        "metadata": {
+            "coordinate_format": "xyxy-original-pixels",
+            "runtime": environment(DEVICE),
+            "note": "Live task processing time, not an offline leaderboard benchmark",
+        },
+    }

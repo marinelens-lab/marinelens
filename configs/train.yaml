@@ -6,7 +6,7 @@ common:
   workers: 4
   seed: 2026
   deterministic: true
-  amp: true
+  amp: false
   patience: 50
   save: true
   plots: true
@@ -29,3 +29,6 @@ rtdetr-l:
   lrf: 1.0
   weight_decay: 0.0001
   warmup_epochs: 3
+  warmup_bias_lr: 0.0
+  momentum: 0.9
+  deterministic: false

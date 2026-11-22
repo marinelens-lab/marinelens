@@ -1,4 +1,5 @@
 """The only place that knows the Ultralytics model-family interfaces."""
+
 import hashlib
 import platform
 import time
@@ -8,9 +9,35 @@ import numpy as np
 import torch
 from ultralytics import RTDETR, YOLO, __version__ as ultra_version
 
-CLASSES = ("holothurian", "echinus", "scallop", "starfish", "fish", "corals", "diver", "cuttlefish", "turtle", "jellyfish")
-CHINESE = ("海参", "海胆", "扇贝", "海星", "鱼类", "珊瑚", "潜水员", "乌贼/墨鱼", "海龟", "水母")
-MODELS = {"yolov8s": ("YOLO", "yolov8s.pt"), "yolo11s": ("YOLO", "yolo11s.pt"), "rtdetr-l": ("RTDETR", "rtdetr-l.pt")}
+CLASSES = (
+    "holothurian",
+    "echinus",
+    "scallop",
+    "starfish",
+    "fish",
+    "corals",
+    "diver",
+    "cuttlefish",
+    "turtle",
+    "jellyfish",
+)
+CHINESE = (
+    "海参",
+    "海胆",
+    "扇贝",
+    "海星",
+    "鱼类",
+    "珊瑚",
+    "潜水员",
+    "乌贼/墨鱼",
+    "海龟",
+    "水母",
+)
+MODELS = {
+    "yolov8s": ("YOLO", "yolov8s.pt"),
+    "yolo11s": ("YOLO", "yolo11s.pt"),
+    "rtdetr-l": ("RTDETR", "rtdetr-l.pt"),
+}
 
 
 def sha256(path):
@@ -28,12 +55,23 @@ def load(model_id, weights):
 
 def environment(device="cpu"):
     cuda = str(device) != "cpu" and torch.cuda.is_available()
-    return {"python": platform.python_version(), "torch": torch.__version__, "ultralytics": ultra_version,
-            "device": str(device), "hardware": torch.cuda.get_device_name(0) if cuda else platform.processor() or platform.machine(),
-            "platform": platform.platform(), "cuda_runtime": torch.version.cuda, "threads": torch.get_num_threads()}
+    return {
+        "python": platform.python_version(),
+        "torch": torch.__version__,
+        "ultralytics": ultra_version,
+        "device": str(device),
+        "hardware": (
+            torch.cuda.get_device_name(0)
+            if cuda
+            else platform.processor() or platform.machine()
+        ),
+        "platform": platform.platform(),
+        "cuda_runtime": torch.version.cuda,
+        "threads": torch.get_num_threads(),
+    }
 
 
-def predict(model, image_bgr, *, device="cpu", conf=.25, imgsz=640, max_det=100):
+def predict(model, image_bgr, *, device="cpu", conf=0.25, imgsz=640, max_det=100):
     """In-memory BGR -> pixel xyxy; wall time includes preprocess, forward, postprocess.
 
     Caller warms the predictor and decodes images outside the timed region. Native
@@ -43,10 +81,24 @@ def predict(model, image_bgr, *, device="cpu", conf=.25, imgsz=640, max_det=100)
     if cuda:
         torch.cuda.synchronize()
     start = time.perf_counter()
-    result = model.predict(source=image_bgr, device=device, conf=conf, iou=.7, imgsz=imgsz,
-                           half=False, batch=1, rect=False, max_det=max_det, verbose=False)[0]
+    result = model.predict(
+        source=image_bgr,
+        device=device,
+        conf=conf,
+        iou=0.7,
+        imgsz=imgsz,
+        half=False,
+        batch=1,
+        rect=False,
+        max_det=max_det,
+        verbose=False,
+    )[0]
     # Materialize tensors before stopping the clock; no delayed device transfer.
-    raw = result.boxes.data.detach().cpu().numpy() if result.boxes is not None else np.empty((0, 6))
+    raw = (
+        result.boxes.data.detach().cpu().numpy()
+        if result.boxes is not None
+        else np.empty((0, 6))
+    )
     if cuda:
         torch.cuda.synchronize()
     elapsed = (time.perf_counter() - start) * 1000
@@ -61,6 +113,14 @@ def predict(model, image_bgr, *, device="cpu", conf=.25, imgsz=640, max_det=100)
         xyxy = [float(np.clip(row[j], 0, w if j % 2 == 0 else h)) for j in range(4)]
         if xyxy[2] <= xyxy[0] or xyxy[3] <= xyxy[1]:
             continue
-        boxes.append({"id": str(i), "class_id": cls, "class_name": names[cls], "confidence": float(row[4]),
-                      "xyxy": xyxy, "source": "model"})
+        boxes.append(
+            {
+                "id": str(i),
+                "class_id": cls,
+                "class_name": names[cls],
+                "confidence": float(row[4]),
+                "xyxy": xyxy,
+                "source": "model",
+            }
+        )
     return boxes, elapsed

@@ -1,4 +1,5 @@
 """Real MySQL + HTTP integration test. Use only the explicitly isolated *_test database."""
+
 import argparse
 import io
 import json
@@ -14,110 +15,462 @@ import pymysql
 from PIL import Image, ImageDraw
 
 
-def fixture_bundle(mid,accuracy,latency,run):
-    metrics={'map50':accuracy,'map50_95':accuracy-.1,'precision':.8,'recall':.7,'latency_ms':latency,'per_class_ap':{str(i):accuracy for i in range(10)},'missing_reasons':{}}
-    if latency is None:metrics['missing_reasons']['latency_ms']='explicit missing-metric fixture'
-    return {'schema_version':1,'evaluation':{'id':run+'-'+mid,'model_id':mid,
-        'weight':{'id':mid+'-fixture-1','version':'fixture-1','sha256':'0'*64,'metadata':{'provenance':'fixture'}},
-        'dataset':{'id':'fixture-ten-class-v1','name':'人工接口夹具 · 非 RUOD 实测','fingerprint':'1'*64,'metadata':{'provenance':'fixture'}},
-        'protocol':{'id':'fixture-protocol-v1','definition':{'provenance':'fixture','ap':'not a model benchmark'}},
-        'metrics':metrics,'metadata':{'provenance':'fixture','timing_conditions':{'hardware':'artificial test fixture','imgsz':640,'precision':'FP32','batch':1}}}}
+def fixture_bundle(mid, accuracy, latency, run):
+    metrics = {
+        "map50": accuracy,
+        "map50_95": accuracy - 0.1,
+        "precision": 0.8,
+        "recall": 0.7,
+        "latency_ms": latency,
+        "per_class_ap": {str(i): accuracy for i in range(10)},
+        "missing_reasons": {},
+    }
+    if latency is None:
+        metrics["missing_reasons"]["latency_ms"] = "explicit missing-metric fixture"
+    return {
+        "schema_version": 1,
+        "evaluation": {
+            "id": run + "-" + mid,
+            "model_id": mid,
+            "weight": {
+                "id": mid + "-fixture-1",
+                "version": "fixture-1",
+                "sha256": "0" * 64,
+                "metadata": {"provenance": "fixture"},
+            },
+            "dataset": {
+                "id": "fixture-ten-class-v1",
+                "name": "人工接口夹具 · 非 RUOD 实测",
+                "fingerprint": "1" * 64,
+                "metadata": {"provenance": "fixture"},
+            },
+            "protocol": {
+                "id": "fixture-protocol-v1",
+                "definition": {"provenance": "fixture", "ap": "not a model benchmark"},
+            },
+            "metrics": metrics,
+            "metadata": {
+                "provenance": "fixture",
+                "timing_conditions": {
+                    "hardware": "artificial test fixture",
+                    "imgsz": 640,
+                    "precision": "FP32",
+                    "batch": 1,
+                },
+            },
+        },
+    }
 
 
 def main():
-    p=argparse.ArgumentParser(description=__doc__);p.add_argument('--backend',default='http://127.0.0.1:8081');p.add_argument('--output',type=Path,required=True);args=p.parse_args()
-    started=time.monotonic();checks=[];run='t'+uuid.uuid4().hex[:12]
-    client=httpx.Client(base_url=args.backend,timeout=30)
-    def check(condition,name):
-        assert condition,name
-        checks.append(name);print('PASS',name,flush=True)
-    def request(method,path,expected=200,**kw):
-        r=client.request(method,'/api'+path,**kw)
-        assert r.status_code==expected,(method,path,r.status_code,r.text[:600])
-        return r.json() if 'application/json' in r.headers.get('content-type','') else r.content
-    check(request('GET','/health')['database']=='mysql','真实 MySQL 健康检查')
-    request('GET','/surveys',401);check(True,'未登录访问受保护接口返回 401')
-    user=run;password=uuid.uuid4().hex
-    request('POST','/auth/register',json={'username':user,'password':password})
-    request('POST','/auth/register',409,json={'username':user,'password':password})
-    request('POST','/auth/login',401,json={'username':user,'password':'wrong-pass'})
-    login=request('POST','/auth/login',json={'username':user,'password':password});token=login['token'];client.headers['Authorization']='Bearer '+token
-    check(True,'注册、重复账户与错误登录')
-    s=request('POST','/surveys',json={'name':'接口测试调查 '+run,'survey_date':None,'location':'人工场景，仅软件测试','description':'固定测试图片，不作为海洋调查证据'})
-    request('PUT','/surveys/'+s['id'],json={'name':'接口测试调查 '+run,'survey_date':'2026-11-21','location':'人工场景，仅软件测试'})
-    check(request('GET','/surveys')[0]['id']==s['id'],'调查创建与编辑持久化')
-    im=Image.new('RGB',(320,200),'#174d65');draw=ImageDraw.Draw(im);draw.ellipse((60,70,200,140),fill='#72c9b5');draw.polygon([(190,100),(250,70),(250,130)],fill='#72c9b5');draw.text((15,15),'SOFTWARE TEST FIXTURE',fill='white');buf=io.BytesIO();im.save(buf,format='PNG');png=buf.getvalue()
-    uploaded=request('POST',f"/surveys/{s['id']}/images",files=[('files',('fixture.png',png,'image/png')),('files',('broken.png',b'not png','image/png')),('files',('wrong.txt',b'hello','text/plain'))])
-    check([v['ok'] for v in uploaded]==[True,False,False],'批量上传逐文件报告成功、损坏和格式失败')
-    image=uploaded[0]['image'];check((image['width'],image['height'])==(320,200),'上传保存原始尺寸')
-    check(request('GET',f"/images/{image['id']}/content").startswith(b'\x89PNG'),'带权限的图片读取')
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument("--backend", default="http://127.0.0.1:8081")
+    p.add_argument("--output", type=Path, required=True)
+    args = p.parse_args()
+    started = time.monotonic()
+    checks = []
+    run = "t" + uuid.uuid4().hex[:12]
+    client = httpx.Client(base_url=args.backend, timeout=30)
+
+    def check(condition, name):
+        assert condition, name
+        checks.append(name)
+        print("PASS", name, flush=True)
+
+    def request(method, path, expected=200, **kw):
+        r = client.request(method, "/api" + path, **kw)
+        assert r.status_code == expected, (method, path, r.status_code, r.text[:600])
+        return (
+            r.json()
+            if "application/json" in r.headers.get("content-type", "")
+            else r.content
+        )
+
+    check(request("GET", "/health")["database"] == "mysql", "真实 MySQL 健康检查")
+    request("GET", "/surveys", 401)
+    check(True, "未登录访问受保护接口返回 401")
+    user = run
+    password = uuid.uuid4().hex
+    request("POST", "/auth/register", json={"username": user, "password": password})
+    request(
+        "POST", "/auth/register", 409, json={"username": user, "password": password}
+    )
+    request(
+        "POST", "/auth/login", 401, json={"username": user, "password": "wrong-pass"}
+    )
+    login = request(
+        "POST", "/auth/login", json={"username": user, "password": password}
+    )
+    token = login["token"]
+    client.headers["Authorization"] = "Bearer " + token
+    check(True, "注册、重复账户与错误登录")
+    s = request(
+        "POST",
+        "/surveys",
+        json={
+            "name": "接口测试调查 " + run,
+            "survey_date": None,
+            "location": "人工场景，仅软件测试",
+            "description": "固定测试图片，不作为海洋调查证据",
+        },
+    )
+    request(
+        "PUT",
+        "/surveys/" + s["id"],
+        json={
+            "name": "接口测试调查 " + run,
+            "survey_date": "2026-11-21",
+            "location": "人工场景，仅软件测试",
+        },
+    )
+    check(request("GET", "/surveys")[0]["id"] == s["id"], "调查创建与编辑持久化")
+    im = Image.new("RGB", (320, 200), "#174d65")
+    draw = ImageDraw.Draw(im)
+    draw.ellipse((60, 70, 200, 140), fill="#72c9b5")
+    draw.polygon([(190, 100), (250, 70), (250, 130)], fill="#72c9b5")
+    draw.text((15, 15), "SOFTWARE TEST FIXTURE", fill="white")
+    buf = io.BytesIO()
+    im.save(buf, format="PNG")
+    png = buf.getvalue()
+    uploaded = request(
+        "POST",
+        f"/surveys/{s['id']}/images",
+        files=[
+            ("files", ("fixture.png", png, "image/png")),
+            ("files", ("broken.png", b"not png", "image/png")),
+            ("files", ("wrong.txt", b"hello", "text/plain")),
+        ],
+    )
+    check(
+        [v["ok"] for v in uploaded] == [True, False, False],
+        "批量上传逐文件报告成功、损坏和格式失败",
+    )
+    image = uploaded[0]["image"]
+    check((image["width"], image["height"]) == (320, 200), "上传保存原始尺寸")
+    check(
+        request("GET", f"/images/{image['id']}/content").startswith(b"\x89PNG"),
+        "带权限的图片读取",
+    )
     # Dimension/size validation before decode.
-    oversized=request('POST',f"/surveys/{s['id']}/images",files=[('files',('large.png',b'0'*(10*1024*1024+1),'image/png'))])
-    check(not oversized[0]['ok'],'拒绝超过 10MB 的单图')
-    model_list=request('GET','/models');check(all(not m['can_infer'] and m['state']=='待训练' for m in model_list if m['id'] in ('yolov8s','yolo11s','rtdetr-l')),'COCO 初始化不冒充可用 RUOD 模型')
-    children=request('POST','/tasks',json={'image_ids':[image['id']],'model_ids':['fixture-a','fixture-fail']})['children']
-    task_a=children[0]['task']['id'];task_fail=children[1]['task']['id']
-    def wait(task_id,statuses=('COMPLETED','FAILED')):
+    oversized = request(
+        "POST",
+        f"/surveys/{s['id']}/images",
+        files=[("files", ("large.png", b"0" * (10 * 1024 * 1024 + 1), "image/png"))],
+    )
+    check(not oversized[0]["ok"], "拒绝超过 10MB 的单图")
+    model_list = request("GET", "/models")
+    check(
+        all(
+            not m["can_infer"] and m["state"] == "待训练"
+            for m in model_list
+            if m["id"] in ("yolov8s", "yolo11s", "rtdetr-l")
+        ),
+        "COCO 初始化不冒充可用 RUOD 模型",
+    )
+    children = request(
+        "POST",
+        "/tasks",
+        json={"image_ids": [image["id"]], "model_ids": ["fixture-a", "fixture-fail"]},
+    )["children"]
+    task_a = children[0]["task"]["id"]
+    task_fail = children[1]["task"]["id"]
+
+    def wait(task_id, statuses=("COMPLETED", "FAILED")):
         for _ in range(100):
-            rows=request('GET','/tasks?size=100')['items'];task=next(t for t in rows if t['id']==task_id)
-            if task['status'] in statuses:return task
-            time.sleep(.2)
-        raise AssertionError('task deadline exceeded '+task_id)
-    done=wait(task_a);failed=wait(task_fail)
-    check(done['status']=='COMPLETED' and failed['status']=='FAILED' and '503' in failed['error'],'批量子任务部分完成、算法服务 503 单独失败')
-    request('POST',f'/tasks/{task_fail}/retry',json={});check(wait(task_fail)['status']=='FAILED','失败任务可重试并记录再次失败')
-    pending=request('POST','/tasks',json={'image_ids':[image['id']],'model_ids':['yolo11s']})['children'][0]['task'];check(pending['status']=='FAILED' and '待训练' in pending['error'],'待训练模型给出可解释失败')
-    request('POST',f"/tasks/{pending['id']}/retry",409,json={});check(True,'未就绪模型禁止无效重试')
-    btask=request('POST','/tasks',json={'image_ids':[image['id']],'model_ids':['fixture-b']})['children'][0]['task'];done_b=wait(btask['id']);check(done_b['status']=='COMPLETED','同图第二个模型独立完成')
-    first=request('GET','/results/'+done['result_id']);second=request('GET','/results/'+done_b['result_id']);check(first['image_id']==second['image_id'] and first['model_id']!=second['model_id'],'同图双模型结果归属独立')
-    original=first['detections'];reviewed=json.loads(json.dumps(original));reviewed[0]['class_id']=3;reviewed[0]['xyxy']=[40.,50.,190.,150.]
-    reviewed.append({'id':'manual-box','class_id':0,'xyxy':[5.,10.,25.,30.],'source':'manual','confidence':.99})
-    reviewed_result=request('POST',f"/results/{first['id']}/reviews",json={'base_revision':0,'detections':reviewed,'confirmed':True})
-    reopened=request('GET','/results/'+first['id'])
-    check(reopened['detections']==original and reopened['review']['detections'][0]['xyxy']==[40.,50.,190.,150.],'原始预测不变；复核像素框重新读取一致')
-    check(reopened['review']['detections'][1]['confidence'] is None,'人工新增目标置信度强制为空')
-    request('POST',f"/results/{first['id']}/reviews",409,json={'base_revision':0,'detections':reviewed,'confirmed':True});check(True,'并发复核版本冲突返回 409')
-    invalid=json.loads(json.dumps(reviewed));invalid[0]['xyxy']=[0,0,999,999]
-    request('POST',f"/results/{first['id']}/reviews",400,json={'base_revision':1,'detections':invalid,'confirmed':True});check(True,'拒绝超出原图的复核框')
-    request('POST',f"/results/{first['id']}/reviews",json={'base_revision':1,'detections':reviewed,'confirmed':False});check(len(request('GET','/results/'+first['id'])['reviews'])==2,'多版本复核与操作者历史')
-    stats=request('GET',f"/surveys/{s['id']}/stats?scope=reviewed");check(sum(c['count'] for c in stats['classes'])==2 and stats['classes'][0]['count']==1 and stats['classes'][3]['count']==1,'复核统计反映类别修改和漏检补充')
-    check(sum(c['count'] for c in request('GET',f"/surveys/{s['id']}/stats?scope=original")['classes'])==2,'原始统计独立保留双模型两份观测')
-    check(request('GET',f"/tasks?class_id=0&survey_id={s['id']}")['total']==1,'按复核类别筛选记录')
-    check(request('GET','/tasks?page=1&size=1')['size']==1,'记录分页')
-    exported=request('GET',f"/surveys/{s['id']}/export?scope=reviewed")
+            rows = request("GET", "/tasks?size=100")["items"]
+            task = next(t for t in rows if t["id"] == task_id)
+            if task["status"] in statuses:
+                return task
+            time.sleep(0.2)
+        raise AssertionError("task deadline exceeded " + task_id)
+
+    done = wait(task_a)
+    failed = wait(task_fail)
+    check(
+        done["status"] == "COMPLETED"
+        and failed["status"] == "FAILED"
+        and "503" in failed["error"],
+        "批量子任务部分完成、算法服务 503 单独失败",
+    )
+    request("POST", f"/tasks/{task_fail}/retry", json={})
+    check(wait(task_fail)["status"] == "FAILED", "失败任务可重试并记录再次失败")
+    pending = request(
+        "POST", "/tasks", json={"image_ids": [image["id"]], "model_ids": ["yolo11s"]}
+    )["children"][0]["task"]
+    check(
+        pending["status"] == "FAILED" and "待训练" in pending["error"],
+        "待训练模型给出可解释失败",
+    )
+    request("POST", f"/tasks/{pending['id']}/retry", 409, json={})
+    check(True, "未就绪模型禁止无效重试")
+    btask = request(
+        "POST", "/tasks", json={"image_ids": [image["id"]], "model_ids": ["fixture-b"]}
+    )["children"][0]["task"]
+    done_b = wait(btask["id"])
+    check(done_b["status"] == "COMPLETED", "同图第二个模型独立完成")
+    first = request("GET", "/results/" + done["result_id"])
+    second = request("GET", "/results/" + done_b["result_id"])
+    check(
+        first["image_id"] == second["image_id"]
+        and first["model_id"] != second["model_id"],
+        "同图双模型结果归属独立",
+    )
+    original = first["detections"]
+    reviewed = json.loads(json.dumps(original))
+    reviewed[0]["class_id"] = 3
+    reviewed[0]["xyxy"] = [40.0, 50.0, 190.0, 150.0]
+    reviewed.append(
+        {
+            "id": "manual-box",
+            "class_id": 0,
+            "xyxy": [5.0, 10.0, 25.0, 30.0],
+            "source": "model",
+            "confidence": 0.99,
+        }
+    )
+    reviewed_result = request(
+        "POST",
+        f"/results/{first['id']}/reviews",
+        json={"base_revision": 0, "detections": reviewed, "confirmed": True},
+    )
+    reopened = request("GET", "/results/" + first["id"])
+    check(
+        reopened["detections"] == original
+        and reopened["review"]["detections"][0]["xyxy"] == [40.0, 50.0, 190.0, 150.0],
+        "原始预测不变；复核像素框重新读取一致",
+    )
+    check(
+        reopened["review"]["detections"][1]["confidence"] is None,
+        "人工新增目标置信度强制为空",
+    )
+    request(
+        "POST",
+        f"/results/{first['id']}/reviews",
+        409,
+        json={"base_revision": 0, "detections": reviewed, "confirmed": True},
+    )
+    check(True, "并发复核版本冲突返回 409")
+    invalid = json.loads(json.dumps(reviewed))
+    invalid[0]["xyxy"] = [0, 0, 999, 999]
+    request(
+        "POST",
+        f"/results/{first['id']}/reviews",
+        400,
+        json={"base_revision": 1, "detections": invalid, "confirmed": True},
+    )
+    check(True, "拒绝超出原图的复核框")
+    request(
+        "POST",
+        f"/results/{first['id']}/reviews",
+        json={"base_revision": 1, "detections": reviewed, "confirmed": False},
+    )
+    check(
+        len(request("GET", "/results/" + first["id"])["reviews"]) == 2,
+        "多版本复核与操作者历史",
+    )
+    stats = request("GET", f"/surveys/{s['id']}/stats?scope=reviewed")
+    check(
+        sum(c["count"] for c in stats["classes"]) == 2
+        and stats["classes"][0]["count"] == 1
+        and stats["classes"][3]["count"] == 1,
+        "复核统计反映类别修改和漏检补充",
+    )
+    check(
+        sum(
+            c["count"]
+            for c in request("GET", f"/surveys/{s['id']}/stats?scope=original")[
+                "classes"
+            ]
+        )
+        == 2,
+        "原始统计独立保留双模型两份观测",
+    )
+    check(
+        request("GET", f"/tasks?class_id=0&survey_id={s['id']}")["total"] == 1,
+        "按复核类别筛选记录",
+    )
+    check(request("GET", "/tasks?page=1&size=1")["size"] == 1, "记录分页")
+    exported = request("GET", f"/surveys/{s['id']}/export?scope=reviewed")
     with zipfile.ZipFile(io.BytesIO(exported)) as z:
-        manifest=json.loads(z.read('manifest.json'));check('details.csv' in z.namelist() and any(name.endswith('.png') for name in z.namelist()) and manifest['records'][0]['result']['weight_version']=='fixture-1','ZIP 包含明细、标注图和可追溯复核版本')
+        manifest = json.loads(z.read("manifest.json"))
+        check(
+            "details.csv" in z.namelist()
+            and any(name.endswith(".png") for name in z.namelist())
+            and manifest["records"][0]["result"]["weight_version"] == "fixture-1",
+            "ZIP 包含明细、标注图和可追溯复核版本",
+        )
     # Ownership checks with a second real account.
-    request('POST','/auth/register',json={'username':user+'b','password':password});other=request('POST','/auth/login',json={'username':user+'b','password':password});client.headers['Authorization']='Bearer '+other['token']
-    for path in (f"/images/{image['id']}/content",f"/surveys/{s['id']}/images",'/results/'+first['id'],f"/surveys/{s['id']}/export"):
-        request('GET',path,404)
-    request('POST',f'/tasks/{task_fail}/retry',404,json={});request('POST',f"/results/{first['id']}/reviews",404,json={'base_revision':2,'detections':[]})
-    check(request('GET','/tasks')['total']==0,'其他用户不能读取、编辑、重试或导出他人资料')
-    client.headers['Authorization']='Bearer '+token
+    request(
+        "POST", "/auth/register", json={"username": user + "b", "password": password}
+    )
+    other = request(
+        "POST", "/auth/login", json={"username": user + "b", "password": password}
+    )
+    client.headers["Authorization"] = "Bearer " + other["token"]
+    for path in (
+        f"/images/{image['id']}/content",
+        f"/surveys/{s['id']}/images",
+        "/results/" + first["id"],
+        f"/surveys/{s['id']}/export",
+    ):
+        request("GET", path, 404)
+    request("POST", f"/tasks/{task_fail}/retry", 404, json={})
+    request(
+        "POST",
+        f"/results/{first['id']}/reviews",
+        404,
+        json={"base_revision": 2, "detections": []},
+    )
+    check(
+        request("GET", "/tasks")["total"] == 0,
+        "其他用户不能读取、编辑、重试或导出他人资料",
+    )
+    client.headers["Authorization"] = "Bearer " + token
     # Expired leases injected ONLY into isolated integration database.
-    database=os.environ.get('TEST_DB','marinelens_test');assert database.endswith('_test')
-    db=pymysql.connect(host='127.0.0.1',port=int(os.environ.get('DB_PORT','3307')),user=os.environ.get('DB_USER','marinelens'),password=os.environ.get('DB_PASSWORD','local-development-only'),database=database,autocommit=True)
+    database = os.environ.get("TEST_DB", "marinelens_test")
+    assert database.endswith("_test")
+    db = pymysql.connect(
+        host="127.0.0.1",
+        port=int(os.environ.get("DB_PORT", "3307")),
+        user=os.environ.get("DB_USER", "marinelens"),
+        password=os.environ.get("DB_PASSWORD", "local-development-only"),
+        database=database,
+        autocommit=True,
+    )
     with db.cursor() as cur:
-        recovery=str(uuid.uuid4());cur.execute("INSERT INTO tasks(id,batch_id,user_id,image_id,model_id,weight_id,weight_version,status,attempts,parameters,lease_until,claim_token) VALUES(%s,%s,%s,%s,'fixture-a','fixture-a-fixture-1','fixture-1','RUNNING',1,'{\"confidence\":0.25}',UTC_TIMESTAMP()-INTERVAL 1 SECOND,'old-worker')",(recovery,str(uuid.uuid4()),login['user_id'],image['id']))
-    recovered=wait(recovery);check(recovered['status']=='COMPLETED' and recovered['attempts']==2,'工作进程中断后过期租约自动恢复')
+        recovery = str(uuid.uuid4())
+        cur.execute(
+            "INSERT INTO tasks(id,batch_id,user_id,image_id,model_id,weight_id,weight_version,status,attempts,parameters,lease_until,claim_token) VALUES(%s,%s,%s,%s,'fixture-a','fixture-a-fixture-1','fixture-1','RUNNING',1,'{\"confidence\":0.25}',UTC_TIMESTAMP()-INTERVAL 1 SECOND,'old-worker')",
+            (recovery, str(uuid.uuid4()), login["user_id"], image["id"]),
+        )
+    recovered = wait(recovery)
+    check(
+        recovered["status"] == "COMPLETED" and recovered["attempts"] == 2,
+        "工作进程中断后过期租约自动恢复",
+    )
     time.sleep(1)
     with db.cursor() as cur:
-        cur.execute('SELECT COUNT(*) FROM results WHERE task_id=%s',(recovery,));check(cur.fetchone()[0]==1,'重复轮询不产生重复结果')
-        exhausted=str(uuid.uuid4());cur.execute("INSERT INTO tasks(id,batch_id,user_id,image_id,model_id,weight_id,weight_version,status,attempts,parameters,lease_until) VALUES(%s,%s,%s,%s,'fixture-a','fixture-a-fixture-1','fixture-1','RUNNING',3,'{}',UTC_TIMESTAMP()-INTERVAL 1 SECOND)",(exhausted,str(uuid.uuid4()),login['user_id'],image['id']))
-    check(wait(exhausted)['status']=='FAILED','超出恢复次数进入失败，不长期显示处理中');db.close()
-    request('POST','/import',403,json={});check(True,'指标导入需要独立凭据')
-    boards=[]
-    for mid,acc,latency in [('fixture-a',.8,20.),('fixture-b',.6,10.),('fixture-fail',.7,None)]:
-        bundle=fixture_bundle(mid,acc,latency,run);headers={'X-Import-Token':os.environ.get('IMPORT_TOKEN','local-import-only')};imported=request('POST','/import',headers=headers,json=bundle);boards.append(imported['leaderboard_id']);again=request('POST','/import',headers=headers,json=bundle);check(again['idempotent'],'评测导入幂等 '+mid)
-        changed=json.loads(json.dumps(bundle));changed['evaluation']['metrics']['precision']=.1;request('POST','/import',409,headers=headers,json=changed)
-    ranked=request('POST','/leaderboards/'+boards[-1]+'/rank',json={'weights':{'map50':3,'latency_ms':1}})
-    check(ranked['items'][0]['model_id']=='fixture-a' and len(ranked['excluded'])==1 and ranked['weights']['map50']==.75,'真实 HTTP 综合计分方向、缺失排除与权重归一化')
-    only=request('POST','/leaderboards/'+boards[-1]+'/rank',json={'weights':{'map50':3,'latency_ms':1},'visible_model_ids':['fixture-a']})
-    check(only['bounds']==ranked['bounds'] and only['items'][0]['score']==ranked['items'][0]['score'],'筛选展示不改变完整榜单参照')
-    request('POST','/leaderboards/'+boards[-1]+'/rank',400,json={'weights':{'map50':0}});check(True,'拒绝全零权重')
-    request('POST','/auth/logout',json={});request('GET','/surveys',401);check(True,'退出后会话令牌撤销')
-    result={'started_at':datetime.now(timezone.utc).isoformat(),'backend':args.backend,'database':database,'provenance':'software test fixtures, not model performance','passed':len(checks),'failed':0,'elapsed_seconds':time.monotonic()-started,'checks':checks,'fixture_survey_id':s['id'],'fixture_image_id':image['id']}
-    args.output.parent.mkdir(parents=True,exist_ok=True);args.output.write_text(json.dumps(result,ensure_ascii=False,indent=2)+'\n');print('PASS TOTAL',len(checks))
+        cur.execute("SELECT COUNT(*) FROM results WHERE task_id=%s", (recovery,))
+        check(cur.fetchone()[0] == 1, "重复轮询不产生重复结果")
+        exhausted = str(uuid.uuid4())
+        cur.execute(
+            "INSERT INTO tasks(id,batch_id,user_id,image_id,model_id,weight_id,weight_version,status,attempts,parameters,lease_until) VALUES(%s,%s,%s,%s,'fixture-a','fixture-a-fixture-1','fixture-1','RUNNING',3,'{}',UTC_TIMESTAMP()-INTERVAL 1 SECOND)",
+            (exhausted, str(uuid.uuid4()), login["user_id"], image["id"]),
+        )
+    check(
+        wait(exhausted)["status"] == "FAILED", "超出恢复次数进入失败，不长期显示处理中"
+    )
+    db.close()
+    request("POST", "/import", 403, json={})
+    check(True, "指标导入需要独立凭据")
+    boards = []
+    for mid, acc, latency in [
+        ("fixture-a", 0.8, 20.0),
+        ("fixture-b", 0.6, 10.0),
+        ("fixture-fail", 0.7, None),
+    ]:
+        bundle = fixture_bundle(mid, acc, latency, run)
+        headers = {
+            "X-Import-Token": os.environ.get("IMPORT_TOKEN", "local-import-only")
+        }
+        imported = request("POST", "/import", headers=headers, json=bundle)
+        boards.append(imported["leaderboard_id"])
+        again = request("POST", "/import", headers=headers, json=bundle)
+        check(again["idempotent"], "评测导入幂等 " + mid)
+        changed = json.loads(json.dumps(bundle))
+        changed["evaluation"]["metrics"]["precision"] = 0.1
+        request("POST", "/import", 409, headers=headers, json=changed)
+    ranked = request(
+        "POST",
+        "/leaderboards/" + boards[-1] + "/rank",
+        json={"weights": {"map50": 3, "latency_ms": 1}},
+    )
+    check(
+        ranked["items"][0]["model_id"] == "fixture-a"
+        and len(ranked["excluded"]) == 1
+        and ranked["weights"]["map50"] == 0.75,
+        "真实 HTTP 综合计分方向、缺失排除与权重归一化",
+    )
+    only = request(
+        "POST",
+        "/leaderboards/" + boards[-1] + "/rank",
+        json={
+            "weights": {"map50": 3, "latency_ms": 1},
+            "visible_model_ids": ["fixture-a"],
+        },
+    )
+    check(
+        only["bounds"] == ranked["bounds"]
+        and only["items"][0]["score"] == ranked["items"][0]["score"],
+        "筛选展示不改变完整榜单参照",
+    )
+    request(
+        "POST",
+        "/leaderboards/" + boards[-1] + "/rank",
+        400,
+        json={"weights": {"map50": 0}},
+    )
+    check(True, "拒绝全零权重")
+    pending_id = "pending-" + run
+    weight_bundle = {
+        "schema_version": 1,
+        "weight": {
+            "id": pending_id,
+            "model_id": "yolov8s",
+            "version": run,
+            "sha256": "0" * 64,
+            "metadata": {"provenance": "fixture"},
+        },
+    }
+    try:
+        imported = request(
+            "POST", "/weights/import", headers=headers, json=weight_bundle
+        )
+        again = request("POST", "/weights/import", headers=headers, json=weight_bundle)
+        check(
+            not imported["idempotent"] and again["idempotent"],
+            "训练权重可在评测前单独登记且导入幂等",
+        )
+        state = request("GET", "/models/yolov8s")
+        check(
+            state["state"] == "待评测" and not state["can_infer"],
+            "有权重登记无评测时显示待评测，未加载文件不能推理",
+        )
+        conflict = json.loads(json.dumps(weight_bundle))
+        conflict["weight"]["sha256"] = "2" * 64
+        request("POST", "/weights/import", 409, headers=headers, json=conflict)
+        check(True, "已登记权重版本指纹冲突被拒绝")
+    finally:
+        cleanup = pymysql.connect(
+            host="127.0.0.1",
+            port=int(os.environ.get("DB_PORT", "3307")),
+            user=os.environ.get("DB_USER", "marinelens"),
+            password=os.environ.get("DB_PASSWORD", "local-development-only"),
+            database=database,
+            autocommit=True,
+        )
+        with cleanup.cursor() as cur:
+            cur.execute("DELETE FROM weights WHERE id=%s", (pending_id,))
+        cleanup.close()
+    request("POST", "/auth/logout", json={})
+    request("GET", "/surveys", 401)
+    check(True, "退出后会话令牌撤销")
+    result = {
+        "started_at": datetime.now(timezone.utc).isoformat(),
+        "backend": args.backend,
+        "database": database,
+        "provenance": "software test fixtures, not model performance",
+        "passed": len(checks),
+        "failed": 0,
+        "elapsed_seconds": time.monotonic() - started,
+        "checks": checks,
+        "fixture_survey_id": s["id"],
+        "fixture_image_id": image["id"],
+    }
+    args.output.parent.mkdir(parents=True, exist_ok=True)
+    args.output.write_text(json.dumps(result, ensure_ascii=False, indent=2) + "\n")
+    print("PASS TOTAL", len(checks))
 
 
-if __name__=='__main__':main()
+if __name__ == "__main__":
+    main()
