@@ -1,0 +1,15 @@
+# GPU cohort: reuse the server's verified PyTorch 2.8 / CUDA 12.8 pair.
+# Install this in an isolated environment; CPU requirements remain unchanged.
+torch==2.8.0
+torchvision==0.23.0
+ultralytics==8.3.221
+numpy==1.26.4
+opencv-python==4.10.0.84
+Pillow==11.3.0
+fastapi==0.115.6
+uvicorn==0.34.0
+python-multipart==0.0.22
+pycocotools==2.0.11
+httpx==0.28.1
+pytest==8.4.2
+PyYAML==6.0.3

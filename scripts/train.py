@@ -50,8 +50,8 @@ def main():
     if args.smoke:
         config.update(
             epochs=1,
-            batch=1,
-            workers=0,
+            batch=args.batch if args.batch is not None else 1,
+            workers=args.workers if args.workers is not None else 0,
             imgsz=args.imgsz or 160,
             amp=False,
             plots=False,
@@ -89,7 +89,7 @@ def main():
     )
     purpose = (
         "smoke"
-        if args.smoke
+        if args.smoke or args.data.stem.endswith("_smoke")
         else "pilot" if args.data.stem.endswith("_pilot") else "formal"
     )
     dataset_file = args.data.resolve().parent / "dataset_version.json"
