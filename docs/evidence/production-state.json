@@ -1,0 +1,10 @@
+{
+  "passed": 4,
+  "checks": [
+    "Normal database contains exactly three production models",
+    "All production models are untrained and cannot infer",
+    "Production leaderboard is empty",
+    "No fixture banner or fixture model in normal environment"
+  ],
+  "temporary_account_removed": true
+}

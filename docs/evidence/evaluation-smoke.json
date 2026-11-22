@@ -1,0 +1,306 @@
+{
+  "schema_version": 1,
+  "evaluation": {
+    "id": "cpu-smoke-final-v1",
+    "model_id": "yolov8s",
+    "weight": {
+      "id": "yolov8s-cpu-smoke-final",
+      "version": "cpu-smoke-final",
+      "sha256": "c3b85d73ca2f8879c7179358a5baa607b92e6811264b11d93b43fe8496840c41",
+      "metadata": {
+        "training": {
+          "model_id": "yolov8s",
+          "purpose": "smoke",
+          "dataset": {
+            "id": "ruod10-4cb504717805aa09",
+            "name": "RUOD 十类固定测试集",
+            "fingerprint": "4cb504717805aa0942736de23a1267f5b3b9d213b37023df01066e8f8e7894de",
+            "metadata": {
+              "classes": [
+                "holothurian",
+                "echinus",
+                "scallop",
+                "starfish",
+                "fish",
+                "corals",
+                "diver",
+                "cuttlefish",
+                "turtle",
+                "jellyfish"
+              ],
+              "seed": 2026,
+              "images": {
+                "test": 4200,
+                "train": 6822,
+                "val": 1706
+              },
+              "boxes": {
+                "test": 22969,
+                "train": 35565,
+                "val": 8957
+              },
+              "annotations_sha256": {
+                "train": "68515b1134b42660ffcec3430407b5aef9e2c0f839c2182042fbace42377a222",
+                "val": "5089ff08ca180bc9d1ce2f4eb052b46cc6ffe97e1672442fdb476d25643085c6",
+                "test": "451277747cf6b3b6d03eebe0c4130aec60ad0445af5874a060df577a758c78fd"
+              },
+              "split_policy": "official test kept; train duplicates/test overlaps/damaged images excluded; grouped train/val 80/20",
+              "source": "https://github.com/xiaoDetection/RUOD"
+            }
+          },
+          "config": {
+            "imgsz": 160,
+            "epochs": 1,
+            "batch": 1,
+            "workers": 0,
+            "seed": 2026,
+            "deterministic": true,
+            "amp": false,
+            "patience": 50,
+            "save": true,
+            "plots": false,
+            "cache": false,
+            "optimizer": "SGD",
+            "lr0": 0.01,
+            "lrf": 0.01,
+            "momentum": 0.937,
+            "weight_decay": 0.0005,
+            "data": "/home/shen/marinelens-ruod/ruod10/ruod10_smoke.yaml",
+            "device": "cpu",
+            "project": "/home/shen/marinelens-runtime/train-smoke",
+            "name": "yolov8s-final-smoke",
+            "exist_ok": false
+          },
+          "initialization": {
+            "file": "yolov8s.pt",
+            "sha256": "1f47a78bf100391c2a140b7ac73a1caae18c32779be7d310658112f7ac9aa78a",
+            "source": "https://github.com/ultralytics/assets/releases/tag/v8.3.0"
+          },
+          "created_at": "2026-11-21T13:23:58.449594+00:00",
+          "environment": {
+            "python": "3.12.3",
+            "torch": "2.6.0+cpu",
+            "ultralytics": "8.3.221",
+            "device": "cpu",
+            "hardware": "x86_64",
+            "platform": "Linux-6.18.33.2-microsoft-standard-WSL2-x86_64-with-glibc2.39",
+            "cuda_runtime": null,
+            "threads": 4
+          },
+          "git_commit": "44a74c3f4bf5803b1b9936b0ec71778f860125b5",
+          "git_dirty": true,
+          "entry_sha256": "dea4cdc9c309d7feb33975585b9076852b514ccdbf1377c0d12ce25836a15c47",
+          "recipe_sha256": "e196851dcf8bd1b3eb70e4dcdab304d6210bacb506c9188afb766f1a78a363ba",
+          "smoke_only": true
+        },
+        "classes": [
+          "holothurian",
+          "echinus",
+          "scallop",
+          "starfish",
+          "fish",
+          "corals",
+          "diver",
+          "cuttlefish",
+          "turtle",
+          "jellyfish"
+        ]
+      }
+    },
+    "dataset": {
+      "id": "ruod10-4cb504717805aa09",
+      "name": "RUOD 十类固定测试集",
+      "fingerprint": "4cb504717805aa0942736de23a1267f5b3b9d213b37023df01066e8f8e7894de",
+      "metadata": {
+        "classes": [
+          "holothurian",
+          "echinus",
+          "scallop",
+          "starfish",
+          "fish",
+          "corals",
+          "diver",
+          "cuttlefish",
+          "turtle",
+          "jellyfish"
+        ],
+        "seed": 2026,
+        "images": {
+          "test": 4200,
+          "train": 6822,
+          "val": 1706
+        },
+        "boxes": {
+          "test": 22969,
+          "train": 35565,
+          "val": 8957
+        },
+        "annotations_sha256": {
+          "train": "68515b1134b42660ffcec3430407b5aef9e2c0f839c2182042fbace42377a222",
+          "val": "5089ff08ca180bc9d1ce2f4eb052b46cc6ffe97e1672442fdb476d25643085c6",
+          "test": "451277747cf6b3b6d03eebe0c4130aec60ad0445af5874a060df577a758c78fd"
+        },
+        "split_policy": "official test kept; train duplicates/test overlaps/damaged images excluded; grouped train/val 80/20",
+        "source": "https://github.com/xiaoDetection/RUOD"
+      }
+    },
+    "protocol": {
+      "id": "ruod-coco100-v1-1139b50cf387",
+      "definition": {
+        "ap": {
+          "implementation": "pycocotools==2.0.11",
+          "iou": [
+            0.5,
+            0.55,
+            0.6,
+            0.65,
+            0.7,
+            0.75,
+            0.8,
+            0.85,
+            0.9,
+            0.95
+          ],
+          "recall_points": 101,
+          "conf_min": 0.001,
+          "max_dets": 100,
+          "area": "all",
+          "categories": [
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7,
+            8,
+            9,
+            10
+          ],
+          "postprocess": {
+            "YOLO": "native class-aware NMS IoU 0.7",
+            "RTDETR": "native query output; no NMS"
+          }
+        },
+        "working_point": {
+          "confidence": 0.25,
+          "match_iou": 0.5,
+          "matching": "per image/class; descending confidence; best unmatched IoU >= threshold",
+          "aggregation": "micro"
+        },
+        "timing": {
+          "input": 640,
+          "precision": "FP32",
+          "batch": 1,
+          "rect": false,
+          "includes": [
+            "preprocess",
+            "forward",
+            "native postprocess",
+            "materialize outputs"
+          ],
+          "excludes": [
+            "disk read",
+            "image decode",
+            "model load",
+            "warmup",
+            "upload",
+            "queue"
+          ]
+        },
+        "coordinates": "COCO category_id=internal+1; bbox=[x,y,width,height] original pixels",
+        "implementation_sha256": {
+          "algorithm/evaluation.py": "7ad271b6d5d985f94506ea350113c1a5f065a24957f5bdf523ed357841b938a1",
+          "algorithm/adapters.py": "3451a762c1f3f15ac48b9ae1c754520942317a67c58e565c076340e16b552e3c",
+          "scripts/evaluate.py": "36bff3ec417c8d0abbfcdf405e05d8446e6e9d12374de8336ed70d8a3aaaf683"
+        },
+        "preprocess": {
+          "YOLO": "square letterbox",
+          "RTDETR": "square scale_fill resize"
+        }
+      }
+    },
+    "metrics": {
+      "map50": 0.0023102310231023103,
+      "map50_95": 0.0021183643788107625,
+      "per_class_ap": {
+        "0": null,
+        "1": null,
+        "2": null,
+        "3": null,
+        "4": 0.0,
+        "5": 0.006355093136432287,
+        "6": null,
+        "7": 0.0,
+        "8": null,
+        "9": null
+      },
+      "precision": 0.0,
+      "recall": 0.0,
+      "missing_reasons": {
+        "ap_0": "category has no ground truth",
+        "ap_1": "category has no ground truth",
+        "ap_2": "category has no ground truth",
+        "ap_3": "category has no ground truth",
+        "ap_6": "category has no ground truth",
+        "ap_8": "category has no ground truth",
+        "ap_9": "category has no ground truth"
+      },
+      "latency_ms": 199.91450399970745
+    },
+    "metadata": {
+      "provenance": "smoke",
+      "created_at": "2026-11-22T07:12:52.490186+00:00",
+      "timing_conditions": {
+        "python": "3.12.3",
+        "torch": "2.6.0+cpu",
+        "ultralytics": "8.3.221",
+        "device": "cpu",
+        "hardware": "Intel(R) Core(TM) i7-10750H CPU @ 2.60GHz",
+        "platform": "Linux-6.18.33.2-microsoft-standard-WSL2-x86_64-with-glibc2.39",
+        "cuda_runtime": null,
+        "threads": 8,
+        "imgsz": 640,
+        "precision": "FP32",
+        "batch": 1,
+        "warmup": 1,
+        "repetitions": 1,
+        "sample_ids": [
+          1,
+          2
+        ],
+        "work_confidence": 0.25,
+        "max_det": 100
+      },
+      "code_commit": "44a74c3f4bf5803b1b9936b0ec71778f860125b5",
+      "working_counts": {
+        "tp": 0,
+        "fp": 19,
+        "fn": 19
+      },
+      "training_metadata_file": "yolov8s-final-smoke.invocation.json",
+      "prediction_count": 176,
+      "logs": "See evaluation stdout and training run files",
+      "timing_range": {
+        "input": 640,
+        "precision": "FP32",
+        "batch": 1,
+        "rect": false,
+        "includes": [
+          "preprocess",
+          "forward",
+          "native postprocess",
+          "materialize outputs"
+        ],
+        "excludes": [
+          "disk read",
+          "image decode",
+          "model load",
+          "warmup",
+          "upload",
+          "queue"
+        ]
+      }
+    }
+  }
+}

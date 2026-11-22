@@ -1,0 +1,37 @@
+{
+  "id": "ruod10-4cb504717805aa09",
+  "name": "RUOD 十类固定测试集",
+  "fingerprint": "4cb504717805aa0942736de23a1267f5b3b9d213b37023df01066e8f8e7894de",
+  "metadata": {
+    "classes": [
+      "holothurian",
+      "echinus",
+      "scallop",
+      "starfish",
+      "fish",
+      "corals",
+      "diver",
+      "cuttlefish",
+      "turtle",
+      "jellyfish"
+    ],
+    "seed": 2026,
+    "images": {
+      "test": 4200,
+      "train": 6822,
+      "val": 1706
+    },
+    "boxes": {
+      "test": 22969,
+      "train": 35565,
+      "val": 8957
+    },
+    "annotations_sha256": {
+      "train": "68515b1134b42660ffcec3430407b5aef9e2c0f839c2182042fbace42377a222",
+      "val": "5089ff08ca180bc9d1ce2f4eb052b46cc6ffe97e1672442fdb476d25643085c6",
+      "test": "451277747cf6b3b6d03eebe0c4130aec60ad0445af5874a060df577a758c78fd"
+    },
+    "split_policy": "official test kept; train duplicates/test overlaps/damaged images excluded; grouped train/val 80/20",
+    "source": "https://github.com/xiaoDetection/RUOD"
+  }
+}

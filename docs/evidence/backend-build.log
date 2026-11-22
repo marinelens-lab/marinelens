@@ -1,0 +1,52 @@
+[INFO] Scanning for projects...
+[INFO] 
+[INFO] -----------------< org.marinelens:marinelens-backend >------------------
+[INFO] Building marinelens-backend 0.1.0
+[INFO]   from pom.xml
+[INFO] --------------------------------[ jar ]---------------------------------
+[INFO] 
+[INFO] --- resources:3.3.1:resources (default-resources) @ marinelens-backend ---
+[INFO] Copying 1 resource from src/main/resources to target/classes
+[INFO] Copying 1 resource from src/main/resources to target/classes
+[INFO] 
+[INFO] --- compiler:3.14.1:compile (default-compile) @ marinelens-backend ---
+[INFO] Recompiling the module because of changed source code.
+[INFO] Compiling 8 source files with javac [debug parameters release 17] to target/classes
+[INFO] /mnt/f/marinelens/backend/src/main/java/org/marinelens/Business.java: Some input files use unchecked or unsafe operations.
+[INFO] /mnt/f/marinelens/backend/src/main/java/org/marinelens/Business.java: Recompile with -Xlint:unchecked for details.
+[INFO] 
+[INFO] --- resources:3.3.1:testResources (default-testResources) @ marinelens-backend ---
+[INFO] skip non existing resourceDirectory /mnt/f/marinelens/backend/src/test/resources
+[INFO] 
+[INFO] --- compiler:3.14.1:testCompile (default-testCompile) @ marinelens-backend ---
+[INFO] Recompiling the module because of changed dependency.
+[INFO] Compiling 1 source file with javac [debug parameters release 17] to target/test-classes
+[INFO] /mnt/f/marinelens/backend/src/test/java/org/marinelens/RankingTest.java: /mnt/f/marinelens/backend/src/test/java/org/marinelens/RankingTest.java uses unchecked or unsafe operations.
+[INFO] /mnt/f/marinelens/backend/src/test/java/org/marinelens/RankingTest.java: Recompile with -Xlint:unchecked for details.
+[INFO] 
+[INFO] --- surefire:3.5.4:test (default-test) @ marinelens-backend ---
+[INFO] Using auto detected provider org.apache.maven.surefire.junitplatform.JUnitPlatformProvider
+[INFO] 
+[INFO] -------------------------------------------------------
+[INFO]  T E S T S
+[INFO] -------------------------------------------------------
+[INFO] Running org.marinelens.RankingTest
+[INFO] Tests run: 7, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 1.175 s -- in org.marinelens.RankingTest
+[INFO] 
+[INFO] Results:
+[INFO] 
+[INFO] Tests run: 7, Failures: 0, Errors: 0, Skipped: 0
+[INFO] 
+[INFO] 
+[INFO] --- jar:3.4.2:jar (default-jar) @ marinelens-backend ---
+[INFO] Building jar: /mnt/f/marinelens/backend/target/marinelens-backend-0.1.0.jar
+[INFO] 
+[INFO] --- spring-boot:3.5.7:repackage (repackage) @ marinelens-backend ---
+[INFO] Replacing main artifact /mnt/f/marinelens/backend/target/marinelens-backend-0.1.0.jar with repackaged archive, adding nested dependencies in BOOT-INF/.
+[INFO] The original artifact has been renamed to /mnt/f/marinelens/backend/target/marinelens-backend-0.1.0.jar.original
+[INFO] ------------------------------------------------------------------------
+[INFO] BUILD SUCCESS
+[INFO] ------------------------------------------------------------------------
+[INFO] Total time:  01:10 min
+[INFO] Finished at: 2026-11-22T15:16:29+08:00
+[INFO] ------------------------------------------------------------------------

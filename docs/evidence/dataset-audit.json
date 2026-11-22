@@ -1,0 +1,121 @@
+{
+  "seed": 2026,
+  "source_counts": {
+    "train": {
+      "images": 9800,
+      "boxes": 51935
+    },
+    "test": {
+      "images": 4200,
+      "boxes": 22969
+    }
+  },
+  "splits": {
+    "train": {
+      "images": 6822,
+      "groups": 6651,
+      "boxes": 35565,
+      "by_class": {
+        "holothurian": 3192,
+        "echinus": 5585,
+        "scallop": 3269,
+        "starfish": 4608,
+        "fish": 6337,
+        "corals": 3928,
+        "diver": 3304,
+        "cuttlefish": 1892,
+        "turtle": 2044,
+        "jellyfish": 1406
+      },
+      "no_boxes": 0,
+      "dense": 932,
+      "small": 798,
+      "dense_small": 269,
+      "official_environment_tags": {}
+    },
+    "val": {
+      "images": 1706,
+      "groups": 1676,
+      "boxes": 8957,
+      "by_class": {
+        "holothurian": 832,
+        "echinus": 1252,
+        "scallop": 1052,
+        "starfish": 1037,
+        "fish": 1632,
+        "corals": 911,
+        "diver": 810,
+        "cuttlefish": 490,
+        "turtle": 502,
+        "jellyfish": 439
+      },
+      "no_boxes": 0,
+      "dense": 229,
+      "small": 186,
+      "dense_small": 69,
+      "official_environment_tags": {}
+    },
+    "test": {
+      "images": 4200,
+      "groups": 3927,
+      "boxes": 22969,
+      "by_class": {
+        "holothurian": 2382,
+        "echinus": 3425,
+        "scallop": 2373,
+        "starfish": 2373,
+        "fish": 4001,
+        "corals": 2751,
+        "diver": 1997,
+        "cuttlefish": 1607,
+        "turtle": 1296,
+        "jellyfish": 764
+      },
+      "no_boxes": 0,
+      "dense": 636,
+      "small": 445,
+      "dense_small": 169,
+      "official_environment_tags": {
+        "blur": 100,
+        "light": 100,
+        "color": 100
+      }
+    }
+  },
+  "exclusions": {
+    "group_has_official_test_image": 872,
+    "jpeg_missing_end_marker": 6,
+    "duplicate_bytes_within_official_train": 393,
+    "invalid_box_completely_outside": 1
+  },
+  "box_corrections": [
+    {
+      "image": "008431.jpg",
+      "annotation_id": 15514,
+      "original_bbox": [
+        0,
+        712,
+        587,
+        311
+      ],
+      "action": "exclude_image: box completely outside"
+    }
+  ],
+  "matched_pairs": {
+    "perceptual": 1562,
+    "sha256": 887
+  },
+  "groups_with_multiple_images": 1101,
+  "groups_spanning_official_train_test": 516,
+  "groups_spanning_exported_splits": 0,
+  "visual_match_limits": {
+    "phash_hamming_max": 4,
+    "dhash_hamming_max": 6,
+    "thumbnail_gray_mae_max": 8,
+    "aspect_ratio_relative_range": [
+      0.95,
+      1.05
+    ]
+  },
+  "review_images": 200
+}

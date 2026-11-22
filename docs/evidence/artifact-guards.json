@@ -1,0 +1,9 @@
+{
+  "passed": 2,
+  "checks": [
+    "Smoke evaluation rejected by import endpoint",
+    "Smoke checkpoint registration rejected by production CLI"
+  ],
+  "import_http_status": 400,
+  "registry_cli_exit_code": 2
+}

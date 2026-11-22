@@ -1,0 +1,91 @@
+{
+  "purpose": "initialization/CPU compatibility only; COCO predictions never imported into business data",
+  "environment": {
+    "python": "3.12.3",
+    "torch": "2.6.0+cpu",
+    "ultralytics": "8.3.221",
+    "device": "cpu",
+    "hardware": "x86_64",
+    "platform": "Linux-6.18.33.2-microsoft-standard-WSL2-x86_64-with-glibc2.39",
+    "cuda_runtime": null,
+    "threads": 4
+  },
+  "image_sha256": "9b94c7b5c085985bfd3492245a5b2d54997a31eb186d6fa8945602fbfb9e7063",
+  "models": [
+    {
+      "model_id": "yolov8s",
+      "adapter": "YOLO",
+      "initialization_sha256": "1f47a78bf100391c2a140b7ac73a1caae18c32779be7d310658112f7ac9aa78a",
+      "ten_class_construction": {
+        "nc": 10,
+        "classes": [
+          "holothurian",
+          "echinus",
+          "scallop",
+          "starfish",
+          "fish",
+          "corals",
+          "diver",
+          "cuttlefish",
+          "turtle",
+          "jellyfish"
+        ],
+        "parameters": 11139470
+      },
+      "coco_predictions": 0,
+      "cpu_check_imgsz": 160,
+      "processing_ms": 266.643500974169,
+      "status": "passed"
+    },
+    {
+      "model_id": "yolo11s",
+      "adapter": "YOLO",
+      "initialization_sha256": "85a76fe86dd8afe384648546b56a7a78580c7cb7b404fc595f97969322d502d5",
+      "ten_class_construction": {
+        "nc": 10,
+        "classes": [
+          "holothurian",
+          "echinus",
+          "scallop",
+          "starfish",
+          "fish",
+          "corals",
+          "diver",
+          "cuttlefish",
+          "turtle",
+          "jellyfish"
+        ],
+        "parameters": 9431662
+      },
+      "coco_predictions": 0,
+      "cpu_check_imgsz": 160,
+      "processing_ms": 622.6614030019846,
+      "status": "passed"
+    },
+    {
+      "model_id": "rtdetr-l",
+      "adapter": "RTDETR",
+      "initialization_sha256": "6de60b10d4bc566f00cda0f5b4d64afe4b66d48dc9695d2171effb7859d8e73f",
+      "ten_class_construction": {
+        "nc": 10,
+        "classes": [
+          "holothurian",
+          "echinus",
+          "scallop",
+          "starfish",
+          "fish",
+          "corals",
+          "diver",
+          "cuttlefish",
+          "turtle",
+          "jellyfish"
+        ],
+        "parameters": 32826626
+      },
+      "coco_predictions": 0,
+      "cpu_check_imgsz": 160,
+      "processing_ms": 524.2677019850817,
+      "status": "passed"
+    }
+  ]
+}
