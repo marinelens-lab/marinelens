@@ -1,57 +1,107 @@
-# MarineLens · 海洋生物识别与调查资料管理系统
+# MarineLens
 
-《软件工程原理与实践》本科课程项目。Vue 前端、Spring Boot 业务后端、MySQL 数据库和 FastAPI 算法服务，支持调查图片整理、模型选择、双模型对比、人工复核、统计和可追溯导出。
+**多模型海洋生物识别与调查资料管理系统**，软件工程专业本科《软件工程原理与实践》课程小组项目。
 
-**当前为第一阶段：软件闭环与训练评测准备。** 正式 YOLOv8s、YOLO11s、RT-DETR-l 尚未完成本项目 RUOD 正式训练和统一评测，页面显示“待训练”，正式榜单不填示例分数。独立测试环境中的接口夹具与示例指标均标明人工来源。
+用户创建调查、上传水下图片，选择检测模型识别目标，对比不同模型的结果，人工修正后保存、统计和导出。项目包含前端、业务后端和算法服务三个部分。
 
-## 当前机器快速启动
+## 当前进度
+
+截至 **2026-11-22**：
+
+| 部分 | 状态 |
+| --- | --- |
+| 网站业务功能 | 已实现，完成本地联调和固定测试样例验收 |
+| RUOD 数据准备 | 已完成核查、转换、去重和固定划分 |
+| 模型 GPU 检查 | 三模型已通过小样本训练；YOLOv8s、RT-DETR-l 中断续训检查通过 |
+| 正式训练与统一评测 | 三模型各 50 轮、单随机种子的训练任务已启动，完成后按统一协议评测 |
+| 真实模型接入与最终验收 | 待正式权重和评测结果产生后完成 |
+
+**第一版尚未完成真实模型的全流程验收。** 测试环境中的固定框和示例指标只用于验证软件流程，不代表模型识别效果；正式精度、速度及模型优劣以统一评测结果为准。目前没有“某模型适合模糊或遮挡场景”的实测结论。
+
+## 已实现的功能
+
+- **用户与调查**：注册、登录、退出；创建、编辑和查询自己的调查，录入日期、地点与说明。
+- **图片与任务**：单张或批量上传，校验格式、大小和尺寸；选择一个或两个模型创建后台任务，查询状态和失败原因，支持重试及中断恢复。
+- **识别与对比**：展示图片、中文类别、预测框、置信度、目标数量和处理耗时；保存同图不同模型的独立结果并并排查看。
+- **人工复核**：修改类别、移动或调整框、删除误检、补充漏检；保存草稿或确认复核，保留原始预测与复核历史。
+- **查询、统计与导出**：按调查、模型、类别、时间和状态筛选；分别统计原始预测与复核结果，导出 CSV、标注图片和可追溯的 ZIP 文件。
+- **模型库与排名**：管理模型、权重版本、就绪状态和评测来源；支持单指标排名及用户自选指标、权重的综合排名。
+
+## 技术栈与目录
+
+| 目录 | 技术与职责 |
+| --- | --- |
+| `frontend/` | Vue 3、TypeScript、Vite、Element Plus、ECharts；页面、图片展示与框编辑 |
+| `backend/` | Java 17、Spring Boot、MySQL、Flyway；用户、调查、文件、任务、结果与评测管理 |
+| `algorithm/` | Python、FastAPI、PyTorch、Ultralytics；模型加载、统一推理与评测实现 |
+| `scripts/` | 启动、数据准备、训练、续训、评测、权重登记、指标导入与测试入口 |
+| `configs/` | 训练配方、权重注册示例和数据库容器配置 |
+| `docs/` | 需求设计、数据库、API、运行说明、测试证据与实验记录 |
+
+前端调用业务后端；后端通过 HTTP 将图片交给算法服务。算法服务可放在 GPU 服务器上，调用地址、设备、文件目录和模型目录通过配置指定。原图、导出文件和权重保存在服务器目录，业务记录保存在 MySQL。
+
+## 首版模型与数据
+
+三个模型统一使用 **Ultralytics 8.3.221** 接入，在相同 RUOD 划分上训练和比较。
+
+| 模型 | 接口 | 迁移学习初始化 |
+| --- | --- | --- |
+| YOLOv8s | `YOLO` | `yolov8s.pt` |
+| YOLO11s | `YOLO` | `yolo11s.pt` |
+| RT-DETR-l | `RTDETR` | `rtdetr-l.pt` |
+
+这些初始化权重来自 COCO 预训练。网站正式识别使用本项目在 RUOD 上训练的十类权重，并核对模型、版本和 SHA256；初始化文件不能直接标为可用的水下模型。
+
+RUOD 包含海参、海胆、扇贝、海星、鱼类、珊瑚、潜水员、乌贼/墨鱼、海龟和水母。英文类别以实际标注为准，其中珊瑚为 `corals`；潜水员归“其他目标”，默认不计入生物数量统计。
+
+本项目清理并固定后的划分：
+
+| 训练集 | 验证集 | 测试集 |
+| --- | --- | --- |
+| 6822 张 | 1706 张 | 4200 张 |
+
+保留官方测试集，从训练部分剔除损坏图片、无效标注及检测到的重复或跨集近似图片，再按图片组划分训练与验证集，保存清单和指纹。具体规则与局限见[数据与评测](docs/数据与评测.md)。
+
+统一评测输出 mAP50、mAP50–95、各类别 AP、Precision、Recall 和平均单图处理耗时。AP 与固定置信度工作点的 P/R 分开计算；榜单仅比较相同数据版本、协议和计时条件下的结果。
+
+## 本地运行
+
+需要 Java 17、Node.js 20.19+、Python 3.12 和 MySQL 8.4。首次在新机器运行，请先按[运行与配置](docs/运行与配置.md)安装依赖、初始化数据库、配置 `.env` 并构建前后端。
+
+已配置好的 WSL 开发环境，在仓库根目录启动：
 
 ```bash
-cd /mnt/f/marinelens
 bash scripts/start_local.sh
 ```
 
-访问 http://localhost:5173 ，自行注册账户。Ctrl+C 停止脚本启动的服务。源码保存在 F 盘，Java/MySQL/Python/前端依赖、数据库和日志在 `/home/shen/marinelens-runtime`。首次在新机器安装见[运行与配置](docs/运行与配置.md)；当前机器依赖已准备，不必重新下载模型或数据。
+访问 `http://localhost:5173`，自行注册账户。`Ctrl+C` 停止脚本启动的服务。
 
-## 文档
+数据库连接、Java/Python 路径、算法地址、内部凭据、存储目录和设备配置见 [`.env.example`](.env.example)。数据集、权重、上传文件和真实密钥不提交 Git；少量审计日志与测试截图保存在 `docs/` 供验收追溯。
 
-- [第一阶段验收与运行证据](docs/第一阶段验收.md)
-- [需求、用例、架构、ER图与业务口径](docs/需求与设计.md)
-- [REST API、权限、分页、框坐标与导入](docs/API.md)
-- [本地启动、依赖与环境变量](docs/运行与配置.md)
-- [RUOD固定划分、训练配方与统一评测](docs/数据与评测.md)
-- [GPU服务器交接：同步、安装、训练、恢复、评测与接入](docs/GPU服务器交接.md)
-- [课程演示与成员分工模板](docs/演示与成员分工.md)
-- [任务书](docs/任务书.md)与[实施计划](docs/实施计划.md)
+## 测试与验收
 
-## 仓库
+项目已执行后端单元测试、真实 MySQL 接口测试、浏览器流程测试及 CPU/GPU 小规模检查。测试覆盖权限、上传失败、任务部分失败、重试与恢复、复核坐标和持久化、统计导出及排名规则。第一阶段验收记录包含 78 项通过的检查，后续 GPU 检查单独记录。
 
-```text
-frontend/    Vue3 + TypeScript + Vite + Element Plus + ECharts
-backend/     Java17 + Spring Boot + JdbcTemplate + MySQL + Flyway
-algorithm/   FastAPI、统一模型适配、COCO AP与工作点P/R、单元测试
-scripts/     启动、数据获取/转换/审计、训练/恢复、评测/注册/导入、系统验收
-configs/     训练配方、权重注册示例、MySQL容器模板
-docs/        设计、接口、测试证据、演示与GPU交接
-```
-
-正式模型统一使用 Ultralytics8.3.221。RUOD类别映射按实际标注核验为十类，其中 `corals` 为原始拼写、`diver` 归其他目标。数据集、权重、上传文件、环境密钥与运行日志不进入 Git。指标与权重独立版本化，算法文件实际就绪才允许推理。
-
-## 主要验证命令
+在依赖已配置的环境中，可从仓库根目录执行：
 
 ```bash
-# 后端（先设置 JAVA_HOME 为 Java17）
-cd backend && mvn -B package
-# 前端
-cd ../frontend && npm ci --no-audit --no-fund && npm run build
-# Python 单元测试
-cd ..
-/home/shen/marinelens-runtime/venv/bin/python -m pytest -q algorithm/tests
-# HTTP 系统测试前，另一个终端按演示文档启动隔离测试环境。
-/home/shen/marinelens-runtime/venv/bin/python scripts/integration_test.py \
-  --output /home/shen/marinelens-runtime/integration-results.json
+(cd backend && mvn test)
+(cd frontend && npm run build)
+# 使用已安装 algorithm/requirements-dev.txt 的 Python 环境
+python -m pytest -q algorithm/tests
 ```
 
-完整实际命令、通过项、截图和CPU检查限制见验收文档。PyTorch GPU兼容、640输入显存、正式精度/速度和真实检测联调留待第二阶段，收到服务器环境后继续。
+接口与浏览器测试需先启动独立测试环境。完整命令、结果与截图见[第一阶段验收](docs/第一阶段验收.md)。真实模型接入后，还需重新验证“上传 → 识别 → 对比 → 复核 → 统计 → 导出 → 重新打开”的完整流程。
 
-第三方来源： [RUOD](https://github.com/xiaoDetection/RUOD)、[Ultralytics](https://github.com/ultralytics/ultralytics)、[RT-DETR](https://github.com/lyuwenyu/RT-DETR)、[COCO评价](https://cocodataset.org/dataset/detection-eval.htm)。使用各项目相应许可与数据使用条款；本仓库未重新分发这些数据或权重。
+## 项目文档
+
+- [需求、架构与数据库设计](docs/需求与设计.md)
+- [REST API 与数据约定](docs/API.md)
+- [本地运行与配置](docs/运行与配置.md)
+- [数据准备与统一评测](docs/数据与评测.md)
+- [第一阶段验收与测试证据](docs/第一阶段验收.md)
+- [GPU 训练与接入操作说明](docs/GPU服务器交接.md)
+- [第二阶段实际运行记录](docs/第二阶段进度.md)
+- [演示流程与成员分工模板](docs/演示与成员分工.md)
+
+数据与第三方实现来源：[RUOD](https://github.com/xiaoDetection/RUOD)、[Ultralytics](https://github.com/ultralytics/ultralytics)、[RT-DETR](https://github.com/lyuwenyu/RT-DETR)、[COCO 评测协议](https://cocodataset.org/dataset/detection-eval.htm)。第三方代码、模型和数据遵循各自的许可与使用条款。
