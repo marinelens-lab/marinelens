@@ -1,0 +1,9 @@
+2026-11-22T15:56:24+08:00 Waiting for complete dataset upload
+Verified ruod10-4cb504717805aa09 {'test': 4200, 'train': 6822, 'val': 1706}
+2026-11-22T15:58:19+08:00 Full dataset audit passed
+2026-11-22T15:58:19+08:00 START yolov8s 5 epoch pilot, 2000/400, batch8 640 FP32
+2026-11-22T16:01:02+08:00 COMPLETE yolov8s
+2026-11-22T16:01:02+08:00 START yolo11s 5 epoch pilot, 2000/400, batch8 640 FP32
+2026-11-22T16:03:40+08:00 COMPLETE yolo11s
+2026-11-22T16:03:40+08:00 START rtdetr-l 5 epoch pilot, 2000/400, batch8 640 FP32
+2026-11-22T16:10:48+08:00 COMPLETE rtdetr-l

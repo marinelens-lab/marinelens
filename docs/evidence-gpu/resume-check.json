@@ -1,0 +1,29 @@
+{
+  "passed": 2,
+  "models": [
+    {
+      "model_id": "yolov8s",
+      "interrupted_exit_code": 75,
+      "saved_epoch_zero_based": 0,
+      "optimizer_present_before_resume": true,
+      "completed_epochs": [
+        1,
+        2,
+        3
+      ],
+      "provenance": "smoke-resume-test-only"
+    },
+    {
+      "model_id": "rtdetr-l",
+      "interrupted_exit_code": 75,
+      "saved_epoch_zero_based": 0,
+      "optimizer_present_before_resume": true,
+      "completed_epochs": [
+        1,
+        2,
+        3
+      ],
+      "provenance": "smoke-resume-test-only"
+    }
+  ]
+}

@@ -1,0 +1,34 @@
+common:
+  amp: false
+  batch: 8
+  cache: false
+  deterministic: true
+  epochs: 50
+  imgsz: 640
+  patience: 50
+  plots: true
+  save: true
+  save_period: 5
+  seed: 2026
+  workers: 4
+rtdetr-l:
+  deterministic: false
+  lr0: 0.0001
+  lrf: 1.0
+  momentum: 0.9
+  optimizer: AdamW
+  warmup_bias_lr: 0.0
+  warmup_epochs: 3
+  weight_decay: 0.0001
+yolo11s:
+  lr0: 0.01
+  lrf: 0.01
+  momentum: 0.937
+  optimizer: SGD
+  weight_decay: 0.0005
+yolov8s:
+  lr0: 0.01
+  lrf: 0.01
+  momentum: 0.937
+  optimizer: SGD
+  weight_decay: 0.0005

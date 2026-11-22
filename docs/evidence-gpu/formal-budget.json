@@ -1,0 +1,38 @@
+{
+  "models": [
+    {
+      "model": "yolov8s",
+      "pilot_epochs": 5,
+      "median_epoch_seconds": 24.5007,
+      "formal_hours_low": 1.1607206625,
+      "formal_hours_high": 1.6690251156249993
+    },
+    {
+      "model": "yolo11s",
+      "pilot_epochs": 5,
+      "median_epoch_seconds": 27.21705,
+      "formal_hours_low": 1.28940774375,
+      "formal_hours_high": 1.8540670276041664
+    },
+    {
+      "model": "rtdetr-l",
+      "pilot_epochs": 5,
+      "median_epoch_seconds": 79.8127,
+      "formal_hours_low": 3.7811266625,
+      "formal_hours_high": 5.436963060069444
+    }
+  ],
+  "training_hours": [
+    6.23125506875,
+    8.96005520329861
+  ],
+  "rate_cny_per_hour": 1.58,
+  "training_cost_cny": [
+    9.845383008625001,
+    14.156887221211806
+  ],
+  "extra_evaluation_hours_estimate": [
+    0.25,
+    0.5
+  ]
+}

@@ -19,6 +19,7 @@ runtime/
 *.onnx
 *.log
 !docs/evidence/*.log
+!docs/evidence-gpu/*.log
 *.zip
 test-results/
 .DS_Store
