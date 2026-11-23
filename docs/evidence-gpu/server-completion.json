@@ -1,0 +1,67 @@
+{
+  "checked_at": "2026-11-23T00:51:19.613059+08:00",
+  "stage": "complete",
+  "active_model": "all",
+  "job_pid": 7346,
+  "job_alive": false,
+  "models": [
+    {
+      "model": "yolov8s",
+      "epoch": 50,
+      "target_epochs": 50,
+      "evaluation_ready": true,
+      "weight_registered": true,
+      "latest_training_losses": {
+        "train/box_loss": 0.90168,
+        "train/cls_loss": 0.55821,
+        "train/dfl_loss": 1.00643
+      },
+      "seconds_per_epoch_estimate": 82.99
+    },
+    {
+      "model": "yolo11s",
+      "epoch": 50,
+      "target_epochs": 50,
+      "evaluation_ready": true,
+      "weight_registered": true,
+      "latest_training_losses": {
+        "train/box_loss": 0.91756,
+        "train/cls_loss": 0.57058,
+        "train/dfl_loss": 1.01139
+      },
+      "seconds_per_epoch_estimate": 88.25
+    },
+    {
+      "model": "rtdetr-l",
+      "epoch": 50,
+      "target_epochs": 50,
+      "evaluation_ready": true,
+      "weight_registered": true,
+      "latest_training_losses": {
+        "train/giou_loss": 0.28606,
+        "train/cls_loss": 0.37707,
+        "train/l1_loss": 0.11741
+      },
+      "seconds_per_epoch_estimate": 263.5
+    }
+  ],
+  "gpu": {
+    "memory_used_mib": 1.0,
+    "memory_total_mib": 32760.0,
+    "utilization_percent": 0.0,
+    "power_watts": 17.54
+  },
+  "free_disk_gib": 41.97,
+  "last_activity_seconds_ago": null,
+  "alerts": [],
+  "all_server_work_complete": true,
+  "website_acceptance_pending": true,
+  "estimated_remaining_seconds": 0,
+  "estimate_note": "Approximate: recent formal epoch times, scaled pilot times for future models, plus ten minutes per pending evaluation.",
+  "interval_seconds": 900,
+  "base_interval_seconds": 7200,
+  "fast_interval_seconds": 900,
+  "near_finish_threshold_seconds": 3600,
+  "next_check_unix": 1795367179.6132839,
+  "next_check_at": "2026-11-23T01:06:19.613284+08:00"
+}

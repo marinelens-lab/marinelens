@@ -1,0 +1,196 @@
+{
+  "checked_at": "2026-11-23T03:21:22.625217+00:00",
+  "passed": 30,
+  "failed": 0,
+  "checks": [
+    "真实MySQL健康检查",
+    "yolov8s正式评测导入及幂等重导",
+    "yolo11s正式评测导入及幂等重导",
+    "rtdetr-l正式评测导入及幂等重导",
+    "生产环境三模型真实权重就绪且无fixture模型",
+    "map50_95榜单包含三模型",
+    "precision榜单包含三模型",
+    "latency_ms榜单包含三模型",
+    "真实指标综合排名与权重归一化",
+    "批量上传真实RUOD图片",
+    "三模型真实异步推理任务全部完成",
+    "真实预测来源、权重版本、十类坐标及非空检测核查",
+    "同图三模型独立结果与归属",
+    "真实预测保留、复核类别/坐标修改及重新读取",
+    "真实结果补充漏检保存人工来源",
+    "original统计与真实/复核目标数一致",
+    "reviewed统计与真实/复核目标数一致",
+    "真实结果导出CSV、标注PNG、可追溯JSON",
+    "导出标注图保持原图尺寸",
+    "浏览器登录、调查和真实图片持久化展示",
+    "浏览器选择真实模型并完成同图双模型异步识别",
+    "浏览器正式模型可用于识别",
+    "浏览器展示真实RUOD指标与GPU条件",
+    "浏览器真实综合排名和归一化参照",
+    "浏览器同图真实模型预测并排对比",
+    "浏览器真实结果补框并保存人工复核",
+    "浏览器下载真实复核结果ZIP",
+    "浏览器刷新后真实任务与结果仍可读取",
+    "真实模型页面无未捕获JavaScript错误",
+    "接口和浏览器创建的结果均为真实模型输出"
+  ],
+  "console_errors": [],
+  "survey_id": "ed9e246a-3ead-49dc-a9f0-140566dfa1be",
+  "leaderboard_id": "board-bdeb4ef931bff48a9db2a760",
+  "rankings": {
+    "map50_95": [
+      "rtdetr-l",
+      "yolo11s",
+      "yolov8s"
+    ],
+    "precision": [
+      "yolo11s",
+      "yolov8s",
+      "rtdetr-l"
+    ],
+    "latency_ms": [
+      "yolov8s",
+      "yolo11s",
+      "rtdetr-l"
+    ]
+  },
+  "source_images": [
+    {
+      "name": "000005.jpg",
+      "sha256": "16157338df40bec2db3d2419cac9a6a423aec5fbe15546e91ea60b2923835092"
+    },
+    {
+      "name": "000035.jpg",
+      "sha256": "33491d3b5ee892598de6807272cd303f6825c62f8feab2207d08fc556a1c31d3"
+    }
+  ],
+  "results": [
+    {
+      "id": "e5daa146-261e-4e68-916f-3ea90f9a89f3",
+      "model_id": "rtdetr-l",
+      "image_id": "d8a87a81-f4b8-4dca-92c3-89c6d09d7dd0",
+      "weight_version": "ruod-gpu-b8-seed2026-v1",
+      "provenance": "real",
+      "detections": 8,
+      "runtime": {
+        "torch": "2.6.0+cpu",
+        "device": "cpu",
+        "python": "3.12.3",
+        "threads": 8,
+        "hardware": "x86_64",
+        "platform": "Linux-6.18.33.2-microsoft-standard-WSL2-x86_64-with-glibc2.39",
+        "ultralytics": "8.3.221",
+        "cuda_runtime": null
+      }
+    },
+    {
+      "id": "4273ac40-3f61-4884-86aa-171fb643d3e1",
+      "model_id": "yolov8s",
+      "image_id": "d8a87a81-f4b8-4dca-92c3-89c6d09d7dd0",
+      "weight_version": "ruod-gpu-b8-seed2026-v1",
+      "provenance": "real",
+      "detections": 4,
+      "runtime": {
+        "torch": "2.6.0+cpu",
+        "device": "cpu",
+        "python": "3.12.3",
+        "threads": 8,
+        "hardware": "x86_64",
+        "platform": "Linux-6.18.33.2-microsoft-standard-WSL2-x86_64-with-glibc2.39",
+        "ultralytics": "8.3.221",
+        "cuda_runtime": null
+      }
+    },
+    {
+      "id": "860e8c26-f1c0-4e5a-b8fe-d424a998ddf8",
+      "model_id": "rtdetr-l",
+      "image_id": "6300bcaf-6875-46e7-be28-1fe1ec606150",
+      "weight_version": "ruod-gpu-b8-seed2026-v1",
+      "provenance": "real",
+      "detections": 4,
+      "runtime": {
+        "torch": "2.6.0+cpu",
+        "device": "cpu",
+        "python": "3.12.3",
+        "threads": 8,
+        "hardware": "x86_64",
+        "platform": "Linux-6.18.33.2-microsoft-standard-WSL2-x86_64-with-glibc2.39",
+        "ultralytics": "8.3.221",
+        "cuda_runtime": null
+      }
+    },
+    {
+      "id": "19dbe4e7-72e6-455e-831b-099ac670485c",
+      "model_id": "yolo11s",
+      "image_id": "d8a87a81-f4b8-4dca-92c3-89c6d09d7dd0",
+      "weight_version": "ruod-gpu-b8-seed2026-v1",
+      "provenance": "real",
+      "detections": 6,
+      "runtime": {
+        "torch": "2.6.0+cpu",
+        "device": "cpu",
+        "python": "3.12.3",
+        "threads": 8,
+        "hardware": "x86_64",
+        "platform": "Linux-6.18.33.2-microsoft-standard-WSL2-x86_64-with-glibc2.39",
+        "ultralytics": "8.3.221",
+        "cuda_runtime": null
+      }
+    },
+    {
+      "id": "9fa7aef1-fa0b-4610-802b-1dbe72c9011e",
+      "model_id": "yolov8s",
+      "image_id": "d8a87a81-f4b8-4dca-92c3-89c6d09d7dd0",
+      "weight_version": "ruod-gpu-b8-seed2026-v1",
+      "provenance": "real",
+      "detections": 4,
+      "runtime": {
+        "torch": "2.6.0+cpu",
+        "device": "cpu",
+        "python": "3.12.3",
+        "threads": 8,
+        "hardware": "x86_64",
+        "platform": "Linux-6.18.33.2-microsoft-standard-WSL2-x86_64-with-glibc2.39",
+        "ultralytics": "8.3.221",
+        "cuda_runtime": null
+      }
+    },
+    {
+      "id": "863ea0a0-80db-4d33-b207-a4491ee99cd1",
+      "model_id": "yolo11s",
+      "image_id": "6300bcaf-6875-46e7-be28-1fe1ec606150",
+      "weight_version": "ruod-gpu-b8-seed2026-v1",
+      "provenance": "real",
+      "detections": 5,
+      "runtime": {
+        "torch": "2.6.0+cpu",
+        "device": "cpu",
+        "python": "3.12.3",
+        "threads": 8,
+        "hardware": "x86_64",
+        "platform": "Linux-6.18.33.2-microsoft-standard-WSL2-x86_64-with-glibc2.39",
+        "ultralytics": "8.3.221",
+        "cuda_runtime": null
+      }
+    },
+    {
+      "id": "9739f4e3-3f21-40ae-809b-503e3164ce23",
+      "model_id": "yolov8s",
+      "image_id": "6300bcaf-6875-46e7-be28-1fe1ec606150",
+      "weight_version": "ruod-gpu-b8-seed2026-v1",
+      "provenance": "real",
+      "detections": 3,
+      "runtime": {
+        "torch": "2.6.0+cpu",
+        "device": "cpu",
+        "python": "3.12.3",
+        "threads": 8,
+        "hardware": "x86_64",
+        "platform": "Linux-6.18.33.2-microsoft-standard-WSL2-x86_64-with-glibc2.39",
+        "ultralytics": "8.3.221",
+        "cuda_runtime": null
+      }
+    }
+  ],
+  "provenance": "real RUOD fine-tuned weights; public RUOD images; synthetic review edits for software acceptance only"
+}

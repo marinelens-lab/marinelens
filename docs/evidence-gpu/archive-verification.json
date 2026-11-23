@@ -1,0 +1,7 @@
+{
+  "checked_at": "2026-11-23T03:12:22.380224+00:00",
+  "verified_files": 151,
+  "archive_bytes": 293938832,
+  "sha256_manifest_matches": true,
+  "scope": "serving weights; full evaluation predictions and metrics; final last checkpoints; training metadata and logs; excludes intermediate epoch checkpoints"
+}

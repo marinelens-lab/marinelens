@@ -1,13 +1,16 @@
 <script setup lang="ts">
 import { ref, computed, watch, onUnmounted } from "vue";
 import { imageURL, type Row } from "../api";
-const props = defineProps<{
-  result: Row;
-  modelValue: Row[];
-  editable?: boolean;
-  showBoxes?: boolean;
-  filterClass?: number | null;
-}>();
+const props = withDefaults(
+  defineProps<{
+    result: Row;
+    modelValue: Row[];
+    editable?: boolean;
+    showBoxes?: boolean;
+    filterClass?: number | null;
+  }>(),
+  { showBoxes: true },
+);
 const emit = defineEmits<{
   "update:modelValue": [Row[]];
   selected: [number];

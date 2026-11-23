@@ -1,4 +1,5 @@
 import io
+import json
 from fastapi.testclient import TestClient
 from PIL import Image
 from algorithm import service
@@ -123,3 +124,39 @@ def test_registry_path_and_digest_guard(monkeypatch, tmp_path):
     (tmp_path / "bad.pt").write_bytes(b"not a checkpoint")
     entry["artifact"] = "bad.pt"
     assert not service.state(entry)["ready"]
+
+
+def test_gpu_unavailable_blocks_registered_weight_before_inference(
+    monkeypatch, tmp_path
+):
+    artifact = tmp_path / "registered.pt"
+    artifact.write_bytes(b"registered artifact; loading must not be attempted")
+    manifest = tmp_path / "registry.json"
+    entry = {
+        "model_id": "yolov8s",
+        "weight_version": "fixture-1",
+        "artifact": artifact.name,
+        "sha256": service.sha256(artifact),
+        "classes": list(service.CLASSES),
+        "provenance": "ruod-finetuned",
+    }
+    manifest.write_text(json.dumps({"models": [entry]}))
+    monkeypatch.setattr(service, "MODEL_DIR", tmp_path)
+    monkeypatch.setattr(service, "MANIFEST", manifest)
+    monkeypatch.setattr(service, "DEVICE", "0")
+    monkeypatch.setattr(service.torch.cuda, "is_available", lambda: False)
+    monkeypatch.setattr(service, "TEST_MODE", False)
+    assert client.get("/health").json()["device_available"] is False
+    model = next(
+        r
+        for r in client.get("/v1/models", headers=headers).json()
+        if r["model_id"] == "yolov8s"
+    )
+    assert not model["ready"] and "GPU" in model["reason"]
+    r = client.post(
+        "/v1/infer",
+        headers=headers,
+        data=fields(),
+        files={"file": ("image.png", image(), "image/png")},
+    )
+    assert r.status_code == 409 and "GPU" in r.json()["detail"]

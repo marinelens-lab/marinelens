@@ -46,6 +46,9 @@ def state(entry):
         "sha256": entry.get("sha256"),
         "ready": False,
     }
+    if DEVICE != "cpu" and not torch.cuda.is_available():
+        result["reason"] = "配置的 GPU 当前不可用，请恢复 GPU 或将推理设备配置为 cpu"
+        return result
     try:
         path = (MODEL_DIR / entry["artifact"]).resolve()
         if not path.is_relative_to(MODEL_DIR) or not path.is_file():
@@ -74,7 +77,12 @@ def state(entry):
 
 @app.get("/health")
 def health():
-    return {"status": "ok", "device": DEVICE, "test_mode": TEST_MODE}
+    return {
+        "status": "ok",
+        "device": DEVICE,
+        "device_available": DEVICE == "cpu" or torch.cuda.is_available(),
+        "test_mode": TEST_MODE,
+    }
 
 
 @app.get("/v1/models", dependencies=[Depends(authorized)])

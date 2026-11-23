@@ -576,7 +576,7 @@ onUnmounted(() => {
           />
         </svg>
       </div>
-      <small>软件工程课程项目 · 第一阶段</small>
+      <small>软件工程课程项目 · 首版</small>
     </section>
     <section class="auth-card">
       <span class="eyebrow">欢迎使用 MARINELENS</span>
@@ -636,7 +636,7 @@ onUnmounted(() => {
         </button>
       </nav>
       <div class="sidebar-foot">
-        <span class="version-label">第一阶段 · 本地工作台</span>
+        <span class="version-label">首版 · 本地工作台</span>
         <p>RUOD · 十类目标<br />预测与人工复核分别留存</p>
         <div class="account">
           <span class="avatar">{{ username.slice(0, 1).toUpperCase() }}</span
