@@ -269,49 +269,22 @@ class Business {
             400,
             "只接受 JPEG/PNG 图片");
         byte[] data = f.getBytes();
-        String format;
-        try (var in = ImageIO.createImageInputStream(new ByteArrayInputStream(data))) {
-          var readers = ImageIO.getImageReaders(in);
-          require(readers.hasNext(), 400, "无法解码图片");
-          var reader = readers.next();
-          try {
-            reader.setInput(in);
-            int w = reader.getWidth(0), h = reader.getHeight(0);
-            require(w > 0 && h > 0 && (long) w * h <= 25000000, 400, "图片尺寸应小于 2500 万像素");
-            format = reader.getFormatName().toLowerCase(Locale.ROOT);
-            require(Set.of("jpeg", "png").contains(format), 400, "实际图片格式无效");
-            require(
-                (format.equals("jpeg") ? "image/jpeg" : "image/png").equals(f.getContentType()),
-                400,
-                "MIME 与文件内容不一致");
-            require(reader.read(0) != null, 400, "图片损坏");
-            String image = id(), storage = image + (format.equals("jpeg") ? ".jpg" : ".png");
-            String name =
-                Path.of(Objects.toString(f.getOriginalFilename(), "image").replace('\\', '/'))
-                    .getFileName()
-                    .toString();
-            require(name.length() <= 255, 400, "文件名过长");
-            Files.write(s.files.resolve(storage), data);
-            try {
-              s.db.update(
-                  "INSERT INTO images(id,survey_id,original_name,storage_name,width,height,sha256)"
-                      + " VALUES(?,?,?,?,?,?,?)",
-                  image,
-                  id,
-                  name,
-                  storage,
-                  w,
-                  h,
-                  hash(data));
-            } catch (RuntimeException e) {
-              Files.deleteIfExists(s.files.resolve(storage));
-              throw e;
-            }
-            results.add(Map.of("ok", true, "image", s.ownImage(image, uid(r))));
-          } finally {
-            reader.dispose();
-          }
+        var decoded = decodeUpload(data, f.getContentType());
+        String image = id(), storage = image + (decoded.format().equals("jpeg") ? ".jpg" : ".png");
+        String name = Path.of(Objects.toString(f.getOriginalFilename(), "image").replace('\\', '/'))
+            .getFileName().toString();
+        require(name.length() <= 255, 400, "文件名过长");
+        Files.write(s.files.resolve(storage), data);
+        try {
+          s.db.update(
+              "INSERT INTO images(id,survey_id,original_name,storage_name,width,height,sha256)"
+                  + " VALUES(?,?,?,?,?,?,?)",
+              image, id, name, storage, decoded.pixels().getWidth(), decoded.pixels().getHeight(), hash(data));
+        } catch (RuntimeException e) {
+          Files.deleteIfExists(s.files.resolve(storage));
+          throw e;
         }
+        results.add(Map.of("ok", true, "image", s.ownImage(image, uid(r))));
       } catch (Exception e) {
         results.add(
             Map.of(
@@ -370,25 +343,26 @@ class Business {
       for (Object model : modelIds) {
         try {
           s.ownImage(image.toString(), uid(r));
-          var m = models.model(model.toString());
-          var weight = models.activeWeight(model.toString());
+          String modelId = models.model(model.toString()).get("id").toString();
+          var weight = models.activeWeight(modelId);
           String task = id();
           String status = weight == null ? "FAILED" : "QUEUED",
               error = weight == null ? "模型待训练或算法服务尚未加载对应权重" : null;
-          s.db.update(
+          int created = s.db.update(
               "INSERT INTO"
                   + " tasks(id,batch_id,user_id,image_id,model_id,weight_id,weight_version,status,error,parameters)"
-                  + " VALUES(?,?,?,?,?,?,?,?,?,?)",
+                  + " SELECT ?,?,?,?,id,?,?,?,?,? FROM models WHERE id=? AND active=TRUE",
               task,
               batch,
               uid(r),
               image,
-              model,
               weight == null ? null : weight.get("id"),
               weight == null ? null : weight.get("version"),
               status,
               error,
-              json(Map.of("confidence", conf, "imgsz", 640, "max_det", 100)));
+              json(Map.of("confidence", conf, "imgsz", 640, "max_det", 100)),
+              modelId);
+          require(created == 1, 409, "模型已下架");
           children.add(Map.of("ok", true, "task", s.ownTask(task, uid(r))));
         } catch (ApiError e) {
           children.add(
@@ -404,6 +378,7 @@ class Business {
         tx -> {
           var task = s.ownTask(id, uid(r));
           require(task.get("status").equals("FAILED"), 409, "仅失败任务可以重试");
+          models.model(task.get("model_id").toString());
           var weight = models.activeWeight(task.get("model_id").toString());
           require(weight != null, 409, "模型权重尚未就绪");
           if (task.get("weight_id") != null)
@@ -412,12 +387,13 @@ class Business {
               s.db.update(
                   "UPDATE tasks SET"
                       + " status='QUEUED',attempts=0,error=NULL,lease_until=NULL,claim_token=NULL,weight_id=?,weight_version=?"
-                      + " WHERE id=? AND user_id=? AND status='FAILED'",
+                      + " WHERE id=? AND user_id=? AND status='FAILED'"
+                      + " AND EXISTS (SELECT 1 FROM models WHERE id=tasks.model_id AND active=TRUE)",
                   weight.get("id"),
                   weight.get("version"),
                   id,
                   uid(r));
-          require(n == 1, 409, "任务状态已更新");
+          require(n == 1, 409, "任务状态已更新或模型已下架");
           return s.ownTask(id, uid(r));
         });
   }

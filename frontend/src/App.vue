@@ -10,12 +10,22 @@ import {
 } from "vue";
 import { ElMessage, ElMessageBox } from "element-plus";
 import * as echarts from "echarts";
-import { api, post, notify, type Row } from "./api";
+import { api, post, notify, type Profile, type Row } from "./api";
 import ProtectedImage from "./components/ProtectedImage.vue";
 import BoxEditor from "./components/BoxEditor.vue";
+import AdminPanel from "./components/AdminPanel.vue";
+import ProfilePanel from "./components/ProfilePanel.vue";
+import CommunityPanel from "./components/CommunityPanel.vue";
+import AdminContactLauncher from "./components/AdminContactLauncher.vue";
 
 const logged = ref(!!localStorage.getItem("marine-token")),
   username = ref(localStorage.getItem("marine-user") || "");
+const profile = ref<Profile | null>(null);
+const profileLoading = ref(false);
+const avatarUrl = ref("");
+const displayName = computed(() => profile.value?.display_name || username.value);
+const avatarInitial = computed(() => Array.from(displayName.value)[0]?.toUpperCase() || "?");
+let avatarRequest = 0;
 const loginForm = ref({ username: "", password: "" }),
   registering = ref(false),
   busy = ref(false);
@@ -92,7 +102,10 @@ const pageNames: Row = {
   models: "模型库",
   rankings: "模型排行榜",
   records: "识别记录",
+  community: "社区",
 };
+const isAdmin = ref(false);
+const contactSettingsRequest = ref(0);
 const survey = computed(() =>
   surveys.value.find((s) => s.id === selectedSurvey.value),
 );
@@ -157,6 +170,7 @@ async function authenticate() {
     localStorage.setItem("marine-token", user.token);
     localStorage.setItem("marine-user", user.username);
     username.value = user.username;
+    isAdmin.value = user.role === "ADMIN";
     logged.value = true;
     loginForm.value.password = "";
     await initialize();
@@ -165,6 +179,13 @@ async function authenticate() {
 }
 function clearSession() {
   logged.value = false;
+  isAdmin.value = false;
+  contactSettingsRequest.value = 0;
+  page.value = "surveys";
+  profile.value = null;
+  profileLoading.value = false;
+  avatarRequest++;
+  replaceAvatar("");
   localStorage.removeItem("marine-token");
   localStorage.removeItem("marine-user");
   images.value = [];
@@ -184,12 +205,58 @@ async function logout() {
 }
 async function initialize() {
   await Promise.all([
+    api("/auth/me").then((account) => (isAdmin.value = account.role === "ADMIN")),
+    run(loadProfile),
     loadSurveys(),
     loadModels(),
     api("/classes").then((v) => (classes.value = v)),
     loadBoards(),
   ]);
   await loadRecords();
+}
+function openProfile() {
+  page.value = "profile";
+  if (!profile.value) void run(loadProfile);
+}
+function openContactSettings() {
+  page.value = "admin";
+  contactSettingsRequest.value++;
+}
+async function loadProfile() {
+  if (profileLoading.value) return;
+  const token = localStorage.getItem("marine-token");
+  profileLoading.value = true;
+  try {
+    const current: Profile = await api("/profile");
+    if (token !== localStorage.getItem("marine-token")) return;
+    profile.value = current;
+    await loadAvatar();
+  } finally {
+    if (token === localStorage.getItem("marine-token")) profileLoading.value = false;
+  }
+}
+async function loadAvatar() {
+  const request = ++avatarRequest;
+  if (!profile.value?.has_avatar) {
+    replaceAvatar("");
+    return;
+  }
+  const blob: Blob = await api("/profile/avatar", {
+    headers: { Accept: "application/octet-stream" },
+  });
+  if (request === avatarRequest) replaceAvatar(URL.createObjectURL(blob));
+}
+function replaceAvatar(url: string) {
+  if (avatarUrl.value) URL.revokeObjectURL(avatarUrl.value);
+  avatarUrl.value = url;
+}
+function updateProfile(updated: Profile) {
+  if (profile.value) profile.value = { ...updated, has_avatar: profile.value.has_avatar };
+}
+function updateAvatar(hasAvatar: boolean) {
+  if (!profile.value) return;
+  profile.value.has_avatar = hasAvatar;
+  void run(loadAvatar);
 }
 async function loadSurveys() {
   surveys.value = await api("/surveys");
@@ -198,6 +265,9 @@ async function loadSurveys() {
 }
 async function loadModels() {
   models.value = await api("/models");
+  selectedModels.value = selectedModels.value.filter((id) =>
+    models.value.some((model) => model.id === id && model.can_infer),
+  );
 }
 async function loadImages() {
   images.value = selectedSurvey.value
@@ -553,6 +623,8 @@ onMounted(() => {
 onUnmounted(() => {
   clearInterval(timer);
   chart.value?.dispose();
+  avatarRequest++;
+  replaceAvatar("");
   window.removeEventListener("marine-unauthorized", clearSession);
   window.removeEventListener("resize", resized);
 });
@@ -619,7 +691,7 @@ onUnmounted(() => {
           <path d="M4 23C10 6 29 6 35 23M4 28c7-8 12 8 20 0s10 0 12 0" /></svg
         >MarineLens
       </div>
-      <div class="sidebar-label">调查与识别</div>
+      <div class="sidebar-label">工作空间</div>
       <nav>
         <button
           v-for="(title, key) in pageNames"
@@ -628,28 +700,44 @@ onUnmounted(() => {
           @click="page = String(key)"
         >
           <span class="nav-mark">{{
-            { surveys: "◫", models: "◈", rankings: "▥", records: "▤" }[
+            { surveys: "◫", models: "◈", rankings: "▥", records: "▤", community: "◎" }[
               key as string
             ]
           }}</span
           >{{ title }}
+        </button>
+        <button v-if="isAdmin" :class="{ active: page === 'admin' }" @click="contactSettingsRequest = 0; page = 'admin'">
+          <span class="nav-mark" aria-hidden="true">⚙</span>管理后台
         </button>
       </nav>
       <div class="sidebar-foot">
         <span class="version-label">首版 · 本地工作台</span>
         <p>RUOD · 十类目标<br />预测与人工复核分别留存</p>
         <div class="account">
-          <span class="avatar">{{ username.slice(0, 1).toUpperCase() }}</span
-          ><span>{{ username }}</span
-          ><el-button link @click="logout">退出</el-button>
+          <button type="button" class="account-profile" aria-label="个人主页" @click="openProfile">
+            <span class="avatar">
+              <img v-if="avatarUrl" :src="avatarUrl" alt="" />
+              <template v-else>{{ avatarInitial }}</template>
+            </span>
+            <span class="account-name" :title="displayName">{{ displayName }}</span>
+          </button>
+          <el-button link @click="logout">退出</el-button>
         </div>
       </div>
     </aside>
     <div class="main-shell">
       <header class="topbar">
         <span>海洋生物识别与调查资料管理系统</span
-        ><span class="muted">工作空间 / {{ pageNames[page] }}</span>
-        <el-button class="mobile-logout" link @click="logout">退出</el-button>
+        ><span class="muted">工作空间 / {{ page === 'profile' ? '个人主页' : page === 'admin' ? '管理后台' : pageNames[page] }}</span>
+        <div class="mobile-account">
+          <button type="button" class="account-profile" aria-label="个人主页" @click="openProfile">
+            <span class="avatar">
+              <img v-if="avatarUrl" :src="avatarUrl" alt="" />
+              <template v-else>{{ avatarInitial }}</template>
+            </span>
+          </button>
+          <el-button link @click="logout">退出</el-button>
+        </div>
       </header>
       <div class="workspace">
         <div v-if="isFixture" class="fixture-banner">
@@ -887,8 +975,7 @@ onUnmounted(() => {
             <el-button @click="run(loadModels)">刷新状态</el-button>
           </div>
           <div class="info-banner">
-            COCO 预训练权重仅用于训练初始化。正式三模型尚未完成本项目 RUOD
-            训练与统一评测，场景优势待实测确认。
+            正式识别需要登记并加载对应的 RUOD 权重。模型性能见已导入的统一评测记录。
           </div>
           <div class="panel">
             <el-table :data="models" row-key="id"
@@ -1116,6 +1203,21 @@ onUnmounted(() => {
             </div></template
           >
         </section>
+        <AdminPanel v-else-if="page === 'admin' && isAdmin" :contact-request="contactSettingsRequest" @models-changed="run(loadModels)" />
+        <CommunityPanel v-else-if="page === 'community'" />
+        <template v-else-if="page === 'profile'">
+          <ProfilePanel
+            v-if="profile"
+            :profile="profile"
+            :avatar-url="avatarUrl"
+            @saved="updateProfile"
+            @avatar-changed="updateAvatar"
+          />
+          <div v-else class="panel">
+            <span v-if="profileLoading">正在加载个人资料…</span>
+            <el-button v-else @click="run(loadProfile)">重新加载资料</el-button>
+          </div>
+        </template>
         <section v-else>
           <div class="page-heading">
             <div>
@@ -1273,6 +1375,7 @@ onUnmounted(() => {
         </footer>
       </div>
     </div>
+    <AdminContactLauncher :is-admin="isAdmin" @open-settings="openContactSettings" />
     <el-dialog
       v-model="surveyDialog"
       :title="editingSurvey ? '编辑调查' : '新建调查'"
@@ -1478,14 +1581,15 @@ onUnmounted(() => {
             detailModel.state
           }}</el-descriptions-item
           ><el-descriptions-item label="初始化权重"
-            >{{ detailModel.init_weight }}（非 RUOD 权重）</el-descriptions-item
+            >{{ detailModel.init_weight ? `${detailModel.init_weight}（非 RUOD 权重）` : '未填写' }}</el-descriptions-item
           ><el-descriptions-item label="实现来源"
             ><a
+              v-if="detailModel.source_url"
               :href="detailModel.source_url"
               target="_blank"
               rel="noopener noreferrer"
               >官方说明</a
-            ></el-descriptions-item
+            ><span v-else>未填写</span></el-descriptions-item
           ></el-descriptions
         >
         <h3>权重版本</h3>

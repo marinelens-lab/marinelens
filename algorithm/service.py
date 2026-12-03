@@ -10,7 +10,9 @@ import torch
 from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, UploadFile
 from PIL import Image, UnidentifiedImageError
 
-from algorithm.adapters import CLASSES, MODELS, environment, load, predict, sha256
+from algorithm.adapters import (
+    CLASSES, MODELS, environment, load, model_adapter, predict, sha256,
+)
 
 app = FastAPI(title="MarineLens algorithm", version="0.1.0")
 LOCK = threading.Lock()  # One controlled inference at a time per process.
@@ -53,12 +55,9 @@ def state(entry):
         path = (MODEL_DIR / entry["artifact"]).resolve()
         if not path.is_relative_to(MODEL_DIR) or not path.is_file():
             raise ValueError("weight file missing or outside model directory")
-        if (
-            entry["model_id"] not in MODELS
-            or entry.get("classes") != list(CLASSES)
-            or entry.get("provenance") != "ruod-finetuned"
-        ):
+        if entry.get("classes") != list(CLASSES) or entry.get("provenance") != "ruod-finetuned":
             raise ValueError("expected registered RUOD ten-class fine-tuned model")
+        adapter = model_adapter(entry["model_id"], entry.get("adapter"))
         signature = (
             str(path),
             path.stat().st_mtime_ns,
@@ -69,8 +68,8 @@ def state(entry):
             if sha256(path) != entry["sha256"]:
                 raise ValueError("weight sha256 mismatch")
             _verified[signature] = True
-        result.update(ready=True, path=str(path))
-    except (KeyError, ValueError, OSError) as exc:
+        result.update(ready=True, path=str(path), adapter=adapter)
+    except (KeyError, TypeError, ValueError, OSError) as exc:
         result["reason"] = str(exc)
     return result
 
@@ -89,7 +88,7 @@ def health():
 def models():
     result = []
     configured = {e["model_id"]: e for e in entries()}
-    for mid in MODELS:
+    for mid in dict.fromkeys((*MODELS, *configured)):
         item = (
             state(configured[mid])
             if mid in configured
@@ -105,6 +104,7 @@ def models():
                 "sha256": "0" * 64,
                 "ready": True,
                 "provenance": "fixture",
+                "adapter": "fixture",
             }
             for mid in ("fixture-a", "fixture-b", "fixture-fail")
         )
@@ -154,6 +154,7 @@ def infer(
                 }
             ]
             elapsed, digest, provenance = 1.0, "0" * 64, "fixture"
+            adapter = "fixture"
         else:
             match = next(
                 (
@@ -169,12 +170,13 @@ def infer(
             status = state(match)
             if not status["ready"]:
                 raise HTTPException(409, status.get("reason", "weight not ready"))
-            key = (model_id, weight_version, status["sha256"])
+            adapter = status["adapter"]
+            key = (model_id, weight_version, status["sha256"], adapter)
             if key not in _cache:
                 _cache.clear()
                 if torch.cuda.is_available():
                     torch.cuda.empty_cache()
-                model = load(model_id, status["path"])
+                model = load(model_id, status["path"], adapter)
                 names = [model.names[i] for i in range(len(model.names))]
                 if names != list(CLASSES):
                     raise HTTPException(
@@ -200,6 +202,7 @@ def infer(
         "provenance": provenance,
         "metadata": {
             "coordinate_format": "xyxy-original-pixels",
+            "adapter": adapter,
             "runtime": environment(DEVICE),
             "note": "Live task processing time, not an offline leaderboard benchmark",
         },

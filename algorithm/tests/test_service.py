@@ -126,6 +126,31 @@ def test_registry_path_and_digest_guard(monkeypatch, tmp_path):
     assert not service.state(entry)["ready"]
 
 
+def test_registered_custom_model_requires_matching_adapter(monkeypatch, tmp_path):
+    artifact = tmp_path / "custom.pt"
+    artifact.write_bytes(b"metadata validation only")
+    entry = {
+        "model_id": "yolov8m",
+        "weight_version": "test-version",
+        "artifact": artifact.name,
+        "sha256": service.sha256(artifact),
+        "classes": list(service.CLASSES),
+        "provenance": "ruod-finetuned",
+    }
+    manifest = tmp_path / "registry.json"
+    monkeypatch.setattr(service, "MODEL_DIR", tmp_path)
+    monkeypatch.setattr(service, "MANIFEST", manifest)
+    monkeypatch.setattr(service, "DEVICE", "cpu")
+    monkeypatch.setattr(service, "TEST_MODE", False)
+
+    assert not service.state(entry)["ready"]
+    manifest.write_text(json.dumps({"models": [{**entry, "adapter": "YOLO"}]}))
+    entries = client.get("/v1/models", headers=headers).json()
+    custom = next(item for item in entries if item["model_id"] == "yolov8m")
+    assert custom["ready"] and custom["adapter"] == "YOLO"
+    assert not service.state({**entry, "model_id": "yolov8s", "adapter": "RTDETR"})["ready"]
+
+
 def test_gpu_unavailable_blocks_registered_weight_before_inference(
     monkeypatch, tmp_path
 ):

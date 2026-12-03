@@ -10,14 +10,15 @@ import tempfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from algorithm.adapters import CLASSES, load, sha256
+from algorithm.adapters import ADAPTERS, CLASSES, load, model_adapter, sha256
 
 
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--evaluation", type=Path)
     p.add_argument("--training-metadata", type=Path)
-    p.add_argument("--model", choices=("yolov8s", "yolo11s", "rtdetr-l"))
+    p.add_argument("--model")
+    p.add_argument("--adapter", choices=ADAPTERS)
     p.add_argument("--weight-version")
     p.add_argument("--weights", type=Path, required=True)
     p.add_argument("--model-dir", type=Path, required=True)
@@ -50,13 +51,21 @@ def main():
             "metadata": {"training": train, "classes": list(CLASSES)},
         }
         e = {"model_id": args.model, "weight": w}
-    if not re.fullmatch(r"[a-zA-Z0-9_.-]{1,100}", w["id"]) or not re.fullmatch(
-        r"[a-zA-Z0-9_.-]{1,80}", w["version"]
+    model_id = e["model_id"]
+    if (
+        not re.fullmatch(r"[a-z0-9][a-z0-9_.-]{0,59}", model_id)
+        or model_id.startswith("fixture-")
+        or not re.fullmatch(r"[a-zA-Z0-9_.-]{1,100}", w["id"])
+        or not re.fullmatch(r"[a-zA-Z0-9_.-]{1,80}", w["version"])
     ):
-        p.error("invalid artifact/version identifier")
+        p.error("invalid model/artifact/version identifier")
+    try:
+        adapter = model_adapter(model_id, args.adapter or e.get("metadata", {}).get("adapter"))
+    except ValueError as exc:
+        p.error(str(exc))
     if sha256(args.weights) != w["sha256"]:
         p.error("checkpoint SHA256 mismatch")
-    model = load(e["model_id"], args.weights)
+    model = load(model_id, args.weights, adapter)
     if list(model.names.values()) != list(CLASSES):
         p.error("COCO initialization cannot be registered as underwater model")
     root = args.model_dir.resolve()
@@ -76,7 +85,8 @@ def main():
         else {"schema_version": 1, "models": []}
     )
     entry = {
-        "model_id": e["model_id"],
+        "model_id": model_id,
+        "adapter": adapter,
         "weight_version": w["version"],
         "artifact": target.name,
         "sha256": w["sha256"],

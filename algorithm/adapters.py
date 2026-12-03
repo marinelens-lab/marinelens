@@ -38,6 +38,7 @@ MODELS = {
     "yolo11s": ("YOLO", "yolo11s.pt"),
     "rtdetr-l": ("RTDETR", "rtdetr-l.pt"),
 }
+ADAPTERS = {"YOLO": YOLO, "RTDETR": RTDETR}
 
 
 def sha256(path):
@@ -48,9 +49,19 @@ def sha256(path):
     return h.hexdigest()
 
 
-def load(model_id, weights):
-    adapter = MODELS[model_id][0]
-    return (RTDETR if adapter == "RTDETR" else YOLO)(str(weights))
+def model_adapter(model_id, adapter=None):
+    if model_id in MODELS:
+        expected = MODELS[model_id][0]
+        if adapter is not None and adapter != expected:
+            raise ValueError(f"{model_id} requires the {expected} adapter")
+        return expected
+    if adapter not in ADAPTERS:
+        raise ValueError(f"{model_id} requires an explicit YOLO or RTDETR adapter")
+    return adapter
+
+
+def load(model_id, weights, adapter=None):
+    return ADAPTERS[model_adapter(model_id, adapter)](str(weights))
 
 
 def environment(device="cpu"):

@@ -6,6 +6,7 @@ import hashlib
 import json
 import platform
 import random
+import re
 import subprocess
 import sys
 from datetime import datetime, timezone
@@ -14,13 +15,14 @@ import cv2
 import torch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from algorithm.adapters import CLASSES, environment, load, predict, sha256
+from algorithm.adapters import ADAPTERS, CLASSES, environment, load, model_adapter, predict, sha256
 from algorithm.evaluation import PROTOCOL, evaluate_coco
 
 
 def main():
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("--model", choices=("yolov8s", "yolo11s", "rtdetr-l"), required=True)
+    p.add_argument("--model", required=True)
+    p.add_argument("--adapter", choices=ADAPTERS)
     p.add_argument("--weights", type=Path, required=True)
     p.add_argument("--weight-version", required=True)
     p.add_argument("--data", type=Path, required=True)
@@ -38,6 +40,12 @@ def main():
     p.add_argument("--training-metadata", type=Path, required=True)
     p.add_argument("--run-id", required=True)
     args = p.parse_args()
+    if not re.fullmatch(r"[a-z0-9][a-z0-9_.-]{0,59}", args.model) or args.model.startswith("fixture-"):
+        p.error("invalid model identifier")
+    try:
+        adapter = model_adapter(args.model, args.adapter)
+    except ValueError as exc:
+        p.error(str(exc))
     torch.set_num_threads(args.threads)
     if args.output.exists():
         p.error("output already exists; choose a new evaluation run")
@@ -51,7 +59,7 @@ def main():
         gt["images"] = sorted(gt["images"], key=lambda i: i["id"])[: args.limit]
         ids = {i["id"] for i in gt["images"]}
         gt["annotations"] = [a for a in gt["annotations"] if a["image_id"] in ids]
-    model = load(args.model, args.weights)
+    model = load(args.model, args.weights, adapter)
     if list(model.names.values()) != list(CLASSES):
         p.error("evaluation requires a RUOD ten-class trained checkpoint")
     images = sorted(gt["images"], key=lambda i: i["id"])
@@ -149,6 +157,7 @@ def main():
             "protocol": protocol,
             "metrics": metrics,
             "metadata": {
+                "adapter": adapter,
                 "provenance": (
                     "smoke"
                     if args.limit

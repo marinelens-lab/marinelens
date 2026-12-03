@@ -3,9 +3,15 @@ package org.marinelens;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.servlet.http.HttpServletRequest;
+import java.awt.RenderingHints;
+import java.awt.image.BufferedImage;
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.security.*;
 import java.util.*;
+import javax.imageio.ImageIO;
 import javax.crypto.SecretKeyFactory;
 import javax.crypto.spec.PBEKeySpec;
 import org.springframework.http.*;
@@ -80,6 +86,65 @@ final class Support {
     return ((Number) o).doubleValue();
   }
 
+  record DecodedImage(String format, BufferedImage pixels) {}
+
+  static DecodedImage decodeUpload(byte[] data, String contentType) throws IOException {
+    try (var in = ImageIO.createImageInputStream(new ByteArrayInputStream(data))) {
+      var readers = ImageIO.getImageReaders(in);
+      require(readers.hasNext(), 400, "无法解码图片");
+      var reader = readers.next();
+      try {
+        reader.setInput(in);
+        int w = reader.getWidth(0), h = reader.getHeight(0);
+        require(w > 0 && h > 0 && (long) w * h <= 25_000_000, 400, "图片尺寸应小于 2500 万像素");
+        String format = reader.getFormatName().toLowerCase(Locale.ROOT);
+        require(Set.of("jpeg", "png").contains(format), 400, "实际图片格式无效");
+        require((format.equals("jpeg") ? "image/jpeg" : "image/png").equals(contentType),
+            400, "MIME 与文件内容不一致");
+        var pixels = reader.read(0);
+        require(pixels != null, 400, "图片损坏");
+        return new DecodedImage(format, pixels);
+      } finally {
+        reader.dispose();
+      }
+    }
+  }
+
+  static byte[] resizedPng(BufferedImage image, int maxSide) throws IOException {
+    double scale = Math.min(1, (double) maxSide / Math.max(image.getWidth(), image.getHeight()));
+    int width = Math.max(1, (int) Math.round(image.getWidth() * scale));
+    int height = Math.max(1, (int) Math.round(image.getHeight() * scale));
+    var resized = new BufferedImage(width, height, BufferedImage.TYPE_INT_ARGB);
+    var graphics = resized.createGraphics();
+    try {
+      graphics.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BICUBIC);
+      graphics.drawImage(image, 0, 0, width, height, null);
+    } finally {
+      graphics.dispose();
+    }
+    var bytes = new ByteArrayOutputStream();
+    ImageIO.write(resized, "png", bytes);
+    return bytes.toByteArray();
+  }
+
+  static String fieldText(String value, int limit, String label) {
+    String entered = Objects.toString(value, "").strip();
+    require(entered.length() <= limit, 400, label + "最多 " + limit + " 个字符");
+    return entered;
+  }
+
+  static String phoneNumber(String value) {
+    String phone = fieldText(value, 32, "手机号").replaceAll("[\\s()-]", "");
+    require(phone.isEmpty() || phone.matches("\\+?[0-9]{6,15}"), 400, "手机号格式无效");
+    return phone;
+  }
+
+  static String qqNumber(String value) {
+    String qq = fieldText(value, 20, "QQ 号");
+    require(qq.isEmpty() || qq.matches("[0-9]{5,20}"), 400, "QQ 号应为 5–20 位数字");
+    return qq;
+  }
+
   static String password(String plain, String salt) {
     try {
       return Base64.getEncoder()
@@ -99,6 +164,14 @@ final class Support {
     new SecureRandom().nextBytes(salt);
     String s = Base64.getEncoder().encodeToString(salt);
     return s + ":" + password(p, s);
+  }
+
+  static boolean validUsername(String username) {
+    return username != null && username.matches("[\\p{L}\\p{N}_-]{3,40}");
+  }
+
+  static boolean validPassword(String password) {
+    return password != null && password.length() >= 8 && password.length() <= 128;
   }
 
   static boolean verify(String p, String stored) {
