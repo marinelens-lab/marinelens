@@ -86,6 +86,12 @@ bash scripts/start_local.sh
 
 数据库连接、Java/Python 路径、算法地址、内部凭据、存储目录和设备配置见 [`.env.example`](.env.example)。数据集、权重、上传文件和真实密钥不提交 Git；少量审计日志与测试截图保存在 `docs/` 供验收追溯。
 
+### 管理后台
+
+首次创建管理员时，在后端启动环境中设置 `MARINELENS_ADMIN_USERNAME` 和 `MARINELENS_ADMIN_PASSWORD`，使用尚未注册的用户名。管理员登录后可在「管理后台」查看账号、停用或启用普通用户、重置密码，以及新增、编辑、下架和恢复模型。下架模型会移出模型库和新任务选项，历史任务和评测仍可查看。
+
+新增模型支持 YOLO 和 RT-DETR 适配器。登记该模型对应的 RUOD 十类权重时，向 `scripts/register_weight.py` 传入同一模型编号和 `--adapter YOLO` 或 `--adapter RTDETR`，再按原流程导入权重元数据。[权重接入流程](docs/GPU服务器交接.md)
+
 ## 测试与验收
 
 项目已执行后端单元测试、真实 MySQL 接口测试、浏览器流程测试及 CPU/GPU 小规模检查。测试覆盖权限、上传失败、任务部分失败、重试与恢复、复核坐标和持久化、统计导出及排名规则。第一阶段验收记录包含 78 项通过的检查，后续 GPU 检查单独记录。

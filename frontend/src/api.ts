@@ -1,5 +1,15 @@
 import { ElMessage } from "element-plus";
 export type Row = Record<string, any>;
+export type ProfileDetails = {
+  display_name: string;
+  signature: string;
+  bio: string;
+  phone: string;
+  wechat: string;
+  qq: string;
+};
+export type Profile = ProfileDetails & { username: string; has_avatar: boolean };
+export type ContactDetails = { phone: string; wechat: string; qq: string; note: string };
 export async function api(path: string, options: RequestInit = {}) {
   const headers = new Headers(options.headers);
   const token = localStorage.getItem("marine-token");
@@ -27,12 +37,15 @@ export const post = (path: string, body: any) =>
 export function notify(error: unknown) {
   ElMessage.error(error instanceof Error ? error.message : "操作失败");
 }
-export async function imageURL(id: string) {
-  const res = await fetch(`/api/images/${id}/content`, {
+export async function protectedImageURL(path: string) {
+  const res = await fetch(`/api${path}`, {
     headers: {
       Authorization: `Bearer ${localStorage.getItem("marine-token")}`,
     },
   });
   if (!res.ok) throw new Error("图片加载失败");
   return URL.createObjectURL(await res.blob());
+}
+export function imageURL(id: string) {
+  return protectedImageURL(`/images/${id}/content`);
 }

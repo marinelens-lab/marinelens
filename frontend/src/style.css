@@ -246,13 +246,46 @@ small {
   margin-left: auto;
   color: #8eafb9;
 }
+.account-profile {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+  padding: 4px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.account-profile:hover {
+  background: #1a4350;
+}
+.account-profile:focus-visible {
+  outline: 2px solid #36bbae;
+  outline-offset: 2px;
+}
+.account-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .avatar {
   border-radius: 50%;
   background: #2c6570;
+  color: #fff;
   width: 30px;
   height: 30px;
+  flex-shrink: 0;
+  overflow: hidden;
   display: grid;
   place-items: center;
+}
+.avatar > img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
 }
 .main-shell {
   margin-left: 240px;
@@ -934,12 +967,14 @@ pre {
     display: flex;
     gap: 3px;
     margin-top: 10px;
+    overflow-x: auto;
   }
   .sidebar nav button {
     padding: 9px 10px;
     font-size: 13px;
-    flex: 1;
+    flex: 1 0 auto;
     justify-content: center;
+    white-space: nowrap;
   }
   .nav-mark {
     display: none;
@@ -1049,12 +1084,24 @@ pre {
   max-height: 79vh;
   overflow: auto;
 }
-.mobile-logout {
+.mobile-account {
   display: none;
 }
 @media (max-width: 780px) {
-  .mobile-logout {
-    display: inline-flex;
+  .mobile-account {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+  }
+  .mobile-account .account-profile:hover {
+    background: #eef5f6;
+  }
+  .topbar {
+    padding: 0 14px;
+    gap: 10px;
+  }
+  .topbar > .muted {
+    display: none;
   }
   .survey-toolbar > .muted {
     flex: 1 1 100%;

@@ -7,6 +7,7 @@ import java.time.*;
 import java.util.*;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
+import org.springframework.web.method.HandlerMethod;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.servlet.*;
 import org.springframework.web.servlet.config.annotation.*;
@@ -33,13 +34,18 @@ class Auth implements HandlerInterceptor, WebMvcConfigurer {
   public boolean preHandle(HttpServletRequest r, HttpServletResponse s, Object h) {
     String token = r.getHeader("Authorization");
     require(token != null && token.startsWith("Bearer "), 401, "请先登录");
-    List<String> users =
+    var users =
         db.queryForList(
-            "SELECT user_id FROM sessions WHERE token_hash=? AND expires_at>UTC_TIMESTAMP()",
-            String.class,
+            "SELECT u.id,u.username,u.account_role FROM sessions s JOIN users u ON u.id=s.user_id"
+                + " WHERE s.token_hash=? AND s.expires_at>UTC_TIMESTAMP() AND u.enabled=TRUE",
             hash(token.substring(7)));
     require(!users.isEmpty(), 401, "登录已失效");
-    r.setAttribute("uid", users.get(0));
+    var user = users.get(0);
+    if (h instanceof HandlerMethod handler && AdminApi.class.isAssignableFrom(handler.getBeanType()))
+      require("ADMIN".equals(user.get("account_role")), 403, "需要管理员权限");
+    r.setAttribute("uid", user.get("id"));
+    r.setAttribute("username", user.get("username"));
+    r.setAttribute("role", user.get("account_role"));
     return true;
   }
 }
@@ -55,11 +61,8 @@ class AuthApi {
 
   @PostMapping("/register")
   Map<String, Object> register(@RequestBody Map<String, String> b) {
-    String user = b.getOrDefault("username", "").strip(), pass = b.getOrDefault("password", "");
-    require(
-        user.matches("[\\p{L}\\p{N}_-]{3,40}") && pass.length() >= 8 && pass.length() <= 128,
-        400,
-        "用户名需 3–40 字，密码需 8–128 字");
+    String user = Objects.toString(b.get("username"), "").strip(), pass = b.get("password");
+    require(validUsername(user) && validPassword(pass), 400, "用户名需 3–40 字，密码需 8–128 字");
     String id = id();
     db.update(
         "INSERT INTO users(id,username,password_hash) VALUES(?,?,?)", id, user, newPassword(pass));
@@ -68,21 +71,36 @@ class AuthApi {
 
   @PostMapping("/login")
   Map<String, Object> login(@RequestBody Map<String, String> b) {
-    var rows =
-        db.queryForList("SELECT * FROM users WHERE username=?", b.getOrDefault("username", ""));
+    String pass = b.get("password");
+    var rows = db.queryForList(
+        "SELECT id,username,password_hash,account_role FROM users WHERE username=? AND enabled=TRUE",
+        b.getOrDefault("username", ""));
     require(
         !rows.isEmpty()
-            && verify(b.getOrDefault("password", ""), rows.get(0).get("password_hash").toString()),
+            && validPassword(pass)
+            && verify(pass, rows.get(0).get("password_hash").toString()),
         401,
         "用户名或密码错误");
     var user = rows.get(0);
     String token = id() + id();
-    db.update(
-        "INSERT INTO sessions VALUES(?,?,?)",
+    int created = db.update(
+        "INSERT INTO sessions(token_hash,user_id,expires_at) SELECT ?,id,? FROM users"
+            + " WHERE id=? AND enabled=TRUE AND password_hash=?",
         hash(token),
+        java.sql.Timestamp.from(Instant.now().plus(Duration.ofDays(1))),
         user.get("id"),
-        java.sql.Timestamp.from(Instant.now().plus(Duration.ofDays(1))));
-    return Map.of("token", token, "username", user.get("username"), "user_id", user.get("id"));
+        user.get("password_hash"));
+    require(created == 1, 401, "用户名或密码错误");
+    return Map.of(
+        "token", token, "username", user.get("username"), "user_id", user.get("id"),
+        "role", user.get("account_role"));
+  }
+
+  @GetMapping("/me")
+  Map<String, Object> me(HttpServletRequest request) {
+    return Map.of(
+        "user_id", uid(request), "username", request.getAttribute("username"),
+        "role", request.getAttribute("role"));
   }
 
   @PostMapping("/logout")

@@ -19,6 +19,8 @@ app:
   algorithm-url: ${ALGORITHM_URL:http://127.0.0.1:8000}
   algorithm-token: ${ALGORITHM_TOKEN:local-internal-only}
   import-token: ${IMPORT_TOKEN:local-import-only}
+  admin-username: ${MARINELENS_ADMIN_USERNAME:}
+  admin-password: ${MARINELENS_ADMIN_PASSWORD:}
   test-mode: ${TEST_MODE:false}
   queue-enabled: ${QUEUE_ENABLED:true}
   task-timeout-seconds: ${TASK_TIMEOUT_SECONDS:180}

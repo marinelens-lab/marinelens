@@ -43,8 +43,8 @@ class ModelApi {
   }
 
   Map<String, Object> model(String id) {
-    var rows = s.db.queryForList("SELECT * FROM models WHERE id=?", id);
-    require(!rows.isEmpty(), 404, "模型不存在");
+    var rows = s.db.queryForList("SELECT * FROM models WHERE id=? AND active=TRUE", id);
+    require(!rows.isEmpty(), 404, "模型不存在或已下架");
     return rows.get(0);
   }
 
@@ -57,10 +57,14 @@ class ModelApi {
       if (id.equals(item.get("model_id")) && Boolean.TRUE.equals(item.get("ready"))) {
         var rows =
             s.db.queryForList(
-                "SELECT * FROM weights WHERE model_id=? AND version=? AND sha256=?",
+                "SELECT w.* FROM weights w JOIN models m ON m.id=w.model_id"
+                    + " WHERE w.model_id=? AND w.version=? AND w.sha256=? AND m.active=TRUE"
+                    + " AND (? IS NULL OR m.adapter=?)",
                 id,
                 item.get("weight_version"),
-                item.get("sha256"));
+                item.get("sha256"),
+                item.get("adapter"),
+                item.get("adapter"));
         if (!rows.isEmpty()) return rows.get(0);
       }
     return null;
@@ -69,7 +73,7 @@ class ModelApi {
   @GetMapping("/models")
   List<Map<String, Object>> models() {
     var runtime = runtime();
-    var rows = s.db.queryForList("SELECT * FROM models ORDER BY id");
+    var rows = s.db.queryForList("SELECT * FROM models WHERE active=TRUE ORDER BY id");
     for (var row : rows) {
       String id = row.get("id").toString();
       var weights =
@@ -113,7 +117,8 @@ class ModelApi {
   @GetMapping("/models/{id}")
   Map<String, Object> detail(@PathVariable String id) {
     model(id);
-    var row = models().stream().filter(m -> id.equals(m.get("id"))).findFirst().orElseThrow();
+    var row = models().stream().filter(m -> id.equals(m.get("id"))).findFirst()
+        .orElseThrow(() -> new ApiError(404, "模型不存在或已下架"));
     var evals =
         s.db.queryForList(
             "SELECT e.*,d.name dataset_name,d.fingerprint,p.definition FROM evaluations e JOIN"

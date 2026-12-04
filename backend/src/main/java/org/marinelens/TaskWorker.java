@@ -47,7 +47,8 @@ class TaskWorker {
         "测试模式必须使用名称以 _test 结尾的独立数据库");
     for (String id : List.of("fixture-a", "fixture-b", "fixture-fail")) {
       s.db.update(
-          "INSERT IGNORE INTO models VALUES(?,?,?,?,?,?,?,?)",
+          "INSERT IGNORE INTO models(id,name,family,scale,adapter,source_url,init_weight,description)"
+              + " VALUES(?,?,?,?,?,?,?,?)",
           id,
           "接口夹具 " + id,
           "fixture",
@@ -142,9 +143,12 @@ class TaskWorker {
               && task.get("weight_version").equals(result.get("weight_version")),
           502,
           "算法响应归属校验失败");
-      var expected =
-          s.db.queryForMap("SELECT sha256 FROM weights WHERE id=?", task.get("weight_id"));
+      var expected = s.db.queryForMap(
+          "SELECT w.sha256,m.adapter FROM weights w JOIN models m ON m.id=w.model_id WHERE w.id=?",
+          task.get("weight_id"));
       require(expected.get("sha256").equals(result.get("weight_sha256")), 502, "算法权重指纹不一致");
+      if (result.get("metadata") instanceof Map<?, ?> metadata && metadata.get("adapter") != null)
+        require(expected.get("adapter").equals(metadata.get("adapter")), 502, "算法适配器不一致");
       require(
           ((Number) image.get("width")).intValue() == ((Number) result.get("width")).intValue()
               && ((Number) image.get("height")).intValue()

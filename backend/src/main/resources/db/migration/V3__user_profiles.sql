@@ -1,0 +1,11 @@
+CREATE TABLE user_profiles (
+    user_id VARCHAR(36) PRIMARY KEY,
+    display_name VARCHAR(60) NOT NULL DEFAULT '',
+    signature VARCHAR(160) NOT NULL DEFAULT '',
+    bio VARCHAR(1000) NOT NULL DEFAULT '',
+    phone VARCHAR(16) NOT NULL DEFAULT '',
+    wechat VARCHAR(40) NOT NULL DEFAULT '',
+    qq VARCHAR(20) NOT NULL DEFAULT '',
+    avatar MEDIUMBLOB NULL,
+    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+);
