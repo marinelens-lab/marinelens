@@ -1,8 +1,12 @@
 <script setup lang="ts">
-import { onUnmounted, reactive, ref, watch } from "vue";
+import { nextTick, onUnmounted, reactive, ref, watch } from "vue";
 import { ElMessage, ElMessageBox } from "element-plus";
 import { api, notify } from "../api";
 import ProtectedImage from "./ProtectedImage.vue";
+import CommentSection from "./CommentSection.vue";
+
+// 任务包二：从通知跳转过来时，指定要滚动到的发布
+const props = defineProps<{ focusPost?: string }>();
 
 type Kind = "moment" | "blog";
 type Feed = "recommended" | "following" | "mine";
@@ -19,6 +23,10 @@ type Post = {
   following: boolean;
   liked: boolean;
   like_count: number;
+  comment_count: number;
+  favorite_count: number;
+  view_count: number;
+  favorited: boolean;
   image_ids: string[];
 };
 
@@ -123,6 +131,50 @@ async function toggleLike(post: Post) {
   }
 }
 
+// 任务包二：收藏与评论区
+const openComments = reactive(new Set<string>());
+
+async function toggleFavorite(post: Post) {
+  if (pending.has(post.id)) return;
+  pending.add(post.id);
+  try {
+    const result = await api(`/community/posts/${post.id}/favorite`, {
+      method: post.favorited ? "DELETE" : "PUT",
+    });
+    post.favorited = result.favorited;
+    post.favorite_count = result.favorite_count;
+  } catch (error) {
+    notify(error);
+  } finally {
+    pending.delete(post.id);
+  }
+}
+
+async function toggleComments(post: Post) {
+  if (openComments.has(post.id)) {
+    openComments.delete(post.id);
+    return;
+  }
+  openComments.add(post.id);
+  try {
+    // 打开评论即视为阅读，后端按账号去重，重复打开不会累加
+    const result = await api(`/community/posts/${post.id}/view`, { method: "POST" });
+    post.view_count = result.views;
+  } catch {
+    /* 阅读量失败不影响评论 */
+  }
+}
+
+async function focusOn(id: string) {
+  if (!id) return;
+  openComments.add(id);
+  await nextTick();
+  const target = document.getElementById(`post-${id}`);
+  if (target) target.scrollIntoView({ behavior: "smooth", block: "center" });
+}
+
+watch(() => props.focusPost, (id) => { if (id) focusOn(id); });
+
 async function deletePost(post: Post) {
   try {
     await ElMessageBox.confirm("删除后，其他用户将无法查看这条内容。", "删除发布", {
@@ -216,7 +268,7 @@ onUnmounted(() => { generation++; clearPictures(); });
       </div>
     </div>
     <div class="community-results" v-loading="loading && !posts.length">
-      <article v-for="post in posts" :key="post.id" class="panel post-card">
+      <article v-for="post in posts" :id="`post-${post.id}`" :key="post.id" class="panel post-card">
         <header class="post-header">
           <span class="avatar post-avatar" aria-hidden="true">
             <ProtectedImage v-if="post.has_avatar" :path="`/community/authors/${post.author_id}/avatar`" alt="">
@@ -247,8 +299,18 @@ onUnmounted(() => { generation++; clearPictures(); });
             :aria-pressed="post.liked" @click="toggleLike(post)">
             {{ post.liked ? '已点赞' : '点赞' }}{{ post.like_count ? ` ${post.like_count}` : '' }}
           </el-button>
+          <el-button link :type="post.favorited ? 'warning' : 'default'" :disabled="pending.has(post.id)"
+            :aria-pressed="post.favorited" @click="toggleFavorite(post)">
+            {{ post.favorited ? '已收藏' : '收藏' }}{{ post.favorite_count ? ` ${post.favorite_count}` : '' }}
+          </el-button>
+          <el-button link :type="openComments.has(post.id) ? 'primary' : 'default'"
+            :aria-expanded="openComments.has(post.id)" @click="toggleComments(post)">
+            评论{{ post.comment_count ? ` ${post.comment_count}` : '' }}
+          </el-button>
+          <span class="muted small post-views">{{ post.view_count || 0 }} 阅读</span>
           <el-button v-if="post.mine" link type="danger" :disabled="pending.has(post.id)" @click="deletePost(post)">删除</el-button>
         </footer>
+        <CommentSection v-if="openComments.has(post.id)" :post-id="post.id" />
       </article>
       <div v-if="feedFailed" class="panel muted">加载失败。<el-button link type="primary" @click="loadPosts()">重新加载</el-button></div>
       <div v-else-if="!loading && !posts.length" class="panel muted empty-feed">{{ emptyMessage[feed] }}</div>
@@ -329,6 +391,7 @@ onUnmounted(() => { generation++; clearPictures(); });
 .blog-images { display: grid; gap: 12px; }
 .blog-images img, .image-preview img { display: block; width: 100%; max-height: 65vh; object-fit: contain; }
 .post-actions { padding-top: 5px; }
+.post-views { margin-left: auto; }
 .empty-feed { text-align: center; }
 .load-more { justify-self: center; }
 .draft-pictures { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin-bottom: 12px; }

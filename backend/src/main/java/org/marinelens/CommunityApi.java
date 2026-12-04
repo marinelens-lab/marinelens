@@ -29,7 +29,7 @@ class CommunityApi {
       @RequestParam(defaultValue = "1") int page) {
     require(page >= 1 && ("all".equals(kind) || POST_KINDS.contains(kind)), 400, "无效的社区筛选条件");
     String viewer = uid(request);
-    var args = new ArrayList<Object>(List.of(viewer, viewer, viewer));
+    var args = new ArrayList<Object>(List.of(viewer, viewer, viewer, viewer));
     String scope = switch (feed) {
       case "recommended" -> "";
       case "following" -> " AND f.followed_id IS NOT NULL";
@@ -51,7 +51,11 @@ class CommunityApi {
           COALESCE(NULLIF(up.display_name,''),u.username) AS author_name,
           up.avatar IS NOT NULL AS has_avatar,p.author_id=? AS mine,
           f.followed_id IS NOT NULL AS following,l.user_id IS NOT NULL AS liked,
-          (SELECT COUNT(*) FROM community_likes WHERE post_id=p.id) AS like_count
+          (SELECT COUNT(*) FROM community_likes WHERE post_id=p.id) AS like_count,
+          (SELECT COUNT(*) FROM community_comments WHERE post_id=p.id AND deleted=FALSE) AS comment_count,
+          (SELECT COUNT(*) FROM community_favorites WHERE post_id=p.id) AS favorite_count,
+          (SELECT COUNT(*) FROM community_views WHERE post_id=p.id) AS view_count,
+          EXISTS(SELECT 1 FROM community_favorites WHERE post_id=p.id AND user_id=?) AS favorited
         FROM community_posts p JOIN users u ON u.id=p.author_id
         LEFT JOIN user_profiles up ON up.user_id=u.id
         LEFT JOIN community_follows f ON f.follower_id=? AND f.followed_id=u.id
@@ -63,7 +67,7 @@ class CommunityApi {
     var items = rows.subList(0, Math.min(PAGE_SIZE, rows.size()));
     addImageIds(items);
     for (var item : items) {
-      for (String flag : List.of("mine", "following", "liked", "has_avatar")) {
+      for (String flag : List.of("mine", "following", "liked", "has_avatar", "favorited")) {
         Object value = item.get(flag);
         item.put(flag, Boolean.TRUE.equals(value) || (value instanceof Number n && n.intValue() != 0));
       }
@@ -161,11 +165,15 @@ class CommunityApi {
   @PutMapping("/posts/{id}/like")
   Map<String, Object> like(HttpServletRequest request, @PathVariable String id) {
     return s.tx.execute(tx -> {
-      require(!s.db.queryForList("""
-          SELECT p.id FROM community_posts p JOIN users u ON u.id=p.author_id
+      var target = s.db.queryForList("""
+          SELECT p.id,p.author_id FROM community_posts p JOIN users u ON u.id=p.author_id
           WHERE p.id=? AND u.enabled=TRUE FOR SHARE
-          """, id).isEmpty(), 404, "发布不存在");
+          """, id);
+      require(!target.isEmpty(), 404, "发布不存在");
       s.db.update("INSERT IGNORE INTO community_likes(post_id,user_id) VALUES(?,?)", id, uid(request));
+      // 任务包二：点赞给作者发通知，自己赞自己会被 Notifications 内部过滤掉
+      Notifications.push(s.db, target.get(0).get("author_id").toString(), uid(request),
+          Notifications.LIKE, id, id, null);
       return likeStatus(id, true);
     });
   }

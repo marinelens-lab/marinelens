@@ -15,6 +15,7 @@ import ProtectedImage from "./components/ProtectedImage.vue";
 import BoxEditor from "./components/BoxEditor.vue";
 import AdminPanel from "./components/AdminPanel.vue";
 import ProfilePanel from "./components/ProfilePanel.vue";
+import NotificationCenter from "./components/NotificationCenter.vue";
 import CommunityPanel from "./components/CommunityPanel.vue";
 import AdminContactLauncher from "./components/AdminContactLauncher.vue";
 
@@ -103,7 +104,26 @@ const pageNames: Row = {
   rankings: "模型排行榜",
   records: "识别记录",
   community: "社区",
+  notifications: "通知",
 };
+// 任务包二：未读通知角标，30 秒轮询一次（不做 WebSocket，避免和好友聊天抢通道）
+const unread = ref(0);
+const communityFocus = ref("");
+let unreadTimer: number | undefined;
+
+async function refreshUnread() {
+  try {
+    const data = await api("/notifications/unread-count");
+    unread.value = data.unread || 0;
+  } catch {
+    /* 未登录或接口未就绪时静默忽略 */
+  }
+}
+
+function openCommunityPost(postId: string) {
+  communityFocus.value = postId;
+  page.value = "community";
+}
 const isAdmin = ref(false);
 const contactSettingsRequest = ref(0);
 const survey = computed(() =>
@@ -174,6 +194,7 @@ async function authenticate() {
     logged.value = true;
     loginForm.value.password = "";
     await initialize();
+    await refreshUnread();
   });
   busy.value = false;
 }
@@ -607,7 +628,13 @@ watch(page, async (p) => {
 onMounted(() => {
   window.addEventListener("marine-unauthorized", clearSession);
   window.addEventListener("resize", resized);
-  if (logged.value) run(initialize);
+  if (logged.value) {
+    run(initialize);
+    refreshUnread();
+  }
+  unreadTimer = window.setInterval(() => {
+    if (logged.value) refreshUnread();
+  }, 30000);
   timer = setInterval(async () => {
     if (!logged.value || pollBusy) return;
     pollBusy = true;
@@ -622,6 +649,7 @@ onMounted(() => {
 });
 onUnmounted(() => {
   clearInterval(timer);
+  if (unreadTimer) clearInterval(unreadTimer);
   chart.value?.dispose();
   avatarRequest++;
   replaceAvatar("");
@@ -700,11 +728,11 @@ onUnmounted(() => {
           @click="page = String(key)"
         >
           <span class="nav-mark">{{
-            { surveys: "◫", models: "◈", rankings: "▥", records: "▤", community: "◎" }[
+            { surveys: "◫", models: "◈", rankings: "▥", records: "▤", community: "◎", notifications: "✉" }[
               key as string
             ]
           }}</span
-          >{{ title }}
+          >{{ title }}<span v-if="key === 'notifications' && unread" class="nav-badge">{{ unread > 99 ? "99+" : unread }}</span>
         </button>
         <button v-if="isAdmin" :class="{ active: page === 'admin' }" @click="contactSettingsRequest = 0; page = 'admin'">
           <span class="nav-mark" aria-hidden="true">⚙</span>管理后台
@@ -1204,7 +1232,9 @@ onUnmounted(() => {
           >
         </section>
         <AdminPanel v-else-if="page === 'admin' && isAdmin" :contact-request="contactSettingsRequest" @models-changed="run(loadModels)" />
-        <CommunityPanel v-else-if="page === 'community'" />
+        <CommunityPanel v-else-if="page === 'community'" :focus-post="communityFocus" />
+        <NotificationCenter v-else-if="page === 'notifications'" @open-post="openCommunityPost"
+          @changed="refreshUnread" />
         <template v-else-if="page === 'profile'">
           <ProfilePanel
             v-if="profile"
