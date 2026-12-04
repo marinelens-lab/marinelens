@@ -56,3 +56,23 @@
 同一评测 ID 同样内容重导返回 idempotent=true；同一 ID 不同内容返回 409。已登记数据/协议/权重版本内容冲突亦拒绝。新导入更新该比较队列当前所选评测，生成新榜单快照。导入仅登记指标，不意味着 GPU 服务已经加载权重；`can_infer` 还要求算法服务报告相同 model/version/SHA256 已就绪。
 
 独立权重登记的 metadata 包含 classes 与正式 training 元数据（purpose=formal、数据版本、模型ID、配置）；仅测试环境允许明确 fixture。未经评测的权重不产生指标。register_weight.py 支持 --evaluation 或 --training-metadata 两种登记流程，具体命令见GPU交接。
+
+## 社区互动（任务包二，V5）
+
+| 方法 | 路径 | 主要字段/行为 |
+|---|---|---|
+| GET | /community/posts/{id}/comments | 返回 items（根评论，含 replies 数组）与 total；已删除评论 body 置空、deleted=true |
+| POST | /community/posts/{id}/comments | body（1–1000 字），可选 parent_id；回复的回复统一挂到根评论 |
+| DELETE | /community/comments/{id} | 仅作者本人；软删除自己与直接回复，保留楼层 |
+| PUT/DELETE | /community/comments/{id}/like | 返回 liked,like_count |
+| PUT/DELETE | /community/posts/{id}/favorite | 返回 favorited,favorite_count |
+| POST | /community/posts/{id}/view | 阅读量：主键 (post_id,user_id) 去重，作者本人不计入，返回 views |
+| GET | /community/me/favorites | 我收藏的发布，最多 30 条 |
+| GET | /community/me/liked | 我点赞的发布，最多 30 条 |
+| GET | /community/users/{id}/stats | following,followers,posts,views |
+| GET | /notifications | type=all/like/reply/mention，page≥1；同一 target 合并为 group_size/group_ids/group_actors |
+| GET | /notifications/unread-count | 未读数，前端 30 秒轮询 |
+| PUT | /notifications/read | ids 数组，最多 200，返回 updated,unread |
+| PUT | /notifications/read-all | 全部标记已读 |
+
+通知去重键为 (recipient_id, actor_id, type, target)，同一人对同一目标的重复点赞不会叠加通知；不同人点赞各自成行，前端按 group_size 合并显示。`/community/posts` 列表新增 `comment_count`、`favorite_count`、`view_count`、`favorited` 四个字段。

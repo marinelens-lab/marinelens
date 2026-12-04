@@ -217,6 +217,18 @@ small {
   font-size: 22px;
   line-height: 1;
 }
+.nav-badge {
+  margin-left: auto;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 9px;
+  background: #d9534f;
+  color: #fff;
+  font-size: 11px;
+  line-height: 18px;
+  text-align: center;
+}
 .sidebar-foot {
   margin-top: auto;
 }
