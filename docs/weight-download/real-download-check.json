@@ -1,0 +1,14 @@
+{
+  "source": "local HTTP mirror of actual prepared release assets; GitHub not published",
+  "files_verified": 7,
+  "total_bytes": 107940676,
+  "first_run_exit": 0,
+  "offline_repeat_exit": 0,
+  "repeat_skipped": 7,
+  "checks": [
+    "real checkpoint sizes and SHA256",
+    "metadata and registry installation",
+    "offline repeat without download"
+  ],
+  "stdout": "下载： registry.json\n下载： rtdetr-l-ruod-gpu-b8-seed2026-v1.pt\n下载： rtdetr-l-ruod-gpu-b8-seed2026-v1.weight.json\n下载： yolo11s-ruod-gpu-b8-seed2026-v1.pt\n下载： yolo11s-ruod-gpu-b8-seed2026-v1.weight.json\n下载： yolov8s-ruod-gpu-b8-seed2026-v1.pt\n下载： yolov8s-ruod-gpu-b8-seed2026-v1.weight.json\n三份权重及元数据已校验并放置到： /tmp/marine-real-download-ypvutbep\n首次部署还需启动后端，再使用 --import-evaluations 登记数据库；文件存在不等于数据库已登记。\n\n已校验，跳过： registry.json\n已校验，跳过： rtdetr-l-ruod-gpu-b8-seed2026-v1.pt\n已校验，跳过： rtdetr-l-ruod-gpu-b8-seed2026-v1.weight.json\n已校验，跳过： yolo11s-ruod-gpu-b8-seed2026-v1.pt\n已校验，跳过： yolo11s-ruod-gpu-b8-seed2026-v1.weight.json\n已校验，跳过： yolov8s-ruod-gpu-b8-seed2026-v1.pt\n已校验，跳过： yolov8s-ruod-gpu-b8-seed2026-v1.weight.json\n三份权重及元数据已校验并放置到： /tmp/marine-real-download-ypvutbep\n首次部署还需启动后端，再使用 --import-evaluations 登记数据库；文件存在不等于数据库已登记。\n"
+}

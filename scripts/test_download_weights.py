@@ -1,0 +1,177 @@
+"""Exercise actual HTTP downloads without GitHub, model loading or business data."""
+
+import copy
+import functools
+import hashlib
+import importlib.util
+import json
+import tempfile
+import threading
+import unittest
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from unittest.mock import patch
+
+spec = importlib.util.spec_from_file_location(
+    "download_weights", Path(__file__).with_name("download_weights.py")
+)
+d = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(d)
+
+
+class QuietServer(SimpleHTTPRequestHandler):
+    def log_message(self, *args):
+        pass
+
+    def do_POST(self):
+        body = self.rfile.read(int(self.headers["Content-Length"]))
+        self.server.received.append(
+            (self.path, self.headers.get("X-Import-Token"), json.loads(body))
+        )
+        self.send_response(200)
+        self.end_headers()
+        self.wfile.write(b'{"ok":true}')
+
+
+class Downloads(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.root = Path(self.temp.name)
+        self.source = self.root / "source"
+        self.source.mkdir()
+        self.target = self.root / "installed"
+        self.doc = {"schema_version": 1, "files": []}
+        for name, content in [
+            ("model.pt", b"pinned test bytes, never loaded"),
+            ("model.weight.json", b'{"unit_test":true}'),
+            ("registry.json", b'{"schema_version":1,"models":[]}'),
+        ]:
+            (self.source / name).write_bytes(content)
+            self.doc["files"].append(
+                {
+                    "name": name,
+                    "bytes": len(content),
+                    "sha256": hashlib.sha256(content).hexdigest(),
+                }
+            )
+        self.server = ThreadingHTTPServer(
+            ("127.0.0.1", 0), functools.partial(QuietServer, directory=str(self.source))
+        )
+        self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
+        self.thread.start()
+        self.addCleanup(self.stop)
+        self.url = f"http://127.0.0.1:{self.server.server_port}"
+
+    def stop(self):
+        self.server.shutdown()
+        self.server.server_close()
+        self.thread.join()
+
+    def install(self, doc=None):
+        d.install(doc or self.doc, self.target, self.target / "registry.json", self.url)
+
+    def test_download_places_verified_files_and_repeat_never_fetches(self):
+        self.install()
+        for e in self.doc["files"]:
+            self.assertTrue(d.valid(self.target / e["name"], e))
+        with patch.object(
+            d.urllib.request,
+            "urlopen",
+            side_effect=AssertionError("already valid files must not download"),
+        ):
+            self.install()
+        self.assertFalse(list(self.target.glob(".weight-download-*")))
+
+    def test_corrupt_download_never_publishes_registry_or_partial_weights(self):
+        (self.source / "model.weight.json").write_bytes(b"wrong")
+        with self.assertRaisesRegex(ValueError, "SHA256"):
+            self.install()
+        self.assertEqual(list(self.target.iterdir()), [])
+
+    def test_missing_release_has_actionable_error_and_no_partial_install(self):
+        (self.source / "registry.json").unlink()
+        with self.assertRaisesRegex(ValueError, "尚未发布"):
+            self.install()
+        self.assertEqual(list(self.target.iterdir()), [])
+
+    def test_existing_wrong_checkpoint_is_not_overwritten(self):
+        self.target.mkdir()
+        p = self.target / "model.pt"
+        p.write_bytes(b"old")
+        with self.assertRaisesRegex(ValueError, "不会覆盖"):
+            self.install()
+        self.assertEqual(p.read_bytes(), b"old")
+
+    def test_custom_registry_is_not_overwritten(self):
+        self.target.mkdir()
+        p = self.target / "registry.json"
+        p.write_text('{"custom":true}')
+        with self.assertRaisesRegex(ValueError, "不会覆盖"):
+            self.install()
+        self.assertEqual(p.read_text(), '{"custom":true}')
+
+    def test_manifest_rejects_path_traversal_and_duplicate_names(self):
+        for name in ("../outside.pt", "model.pt"):
+            doc = copy.deepcopy(self.doc)
+            doc["files"][1]["name"] = name
+            p = self.root / "manifest.json"
+            p.write_text(json.dumps(doc))
+            with self.assertRaisesRegex(ValueError, "文件名"):
+                d.load_manifest(p)
+
+    def test_dotenv_matches_project_precedence_without_executing_shell(self):
+        (self.root / ".env").write_text(
+            'MODEL_DIR="/tmp/test weight files"\nIMPORT_TOKEN="test-memory-only"\n'
+        )
+        with patch.object(d, "REPO", self.root), patch.dict(
+            d.os.environ, {"MODEL_DIR": "/tmp/other"}
+        ):
+            env = d.configuration()
+            self.assertEqual(env["MODEL_DIR"], "/tmp/test weight files")
+            self.assertEqual(env["IMPORT_TOKEN"], "test-memory-only")
+
+    def test_relative_and_variable_paths_match_project_config(self):
+        with patch.object(d, "REPO", self.root):
+            self.assertEqual(
+                d.configured_path("${CACHE}/weights", {"CACHE": str(self.root)}),
+                self.root / "weights",
+            )
+            self.assertEqual(
+                d.configured_path("runtime/weights", {}), self.root / "runtime/weights"
+            )
+            with self.assertRaises(ValueError):
+                d.configured_path("$(pwd)/weights", {})
+
+    def test_optional_import_posts_pinned_evaluations(self):
+        content = b'{"evaluation":{"id":"unit-only"}}'
+        (self.root / "evaluation.json").write_bytes(content)
+        doc = {
+            "evaluations": [
+                {
+                    "path": "evaluation.json",
+                    "sha256": hashlib.sha256(content).hexdigest(),
+                }
+            ]
+        }
+        self.server.received = []
+        with patch.object(d, "REPO", self.root):
+            d.import_evaluations(doc, self.url, "unit-token-only")
+        self.assertEqual(
+            self.server.received,
+            [("/api/import", "unit-token-only", json.loads(content))],
+        )
+
+    def test_changed_evaluation_is_refused_before_import(self):
+        (self.root / "evaluation.json").write_text("{}")
+        doc = {"evaluations": [{"path": "evaluation.json", "sha256": "0" * 64}]}
+        self.server.received = []
+        with patch.object(d, "REPO", self.root), self.assertRaisesRegex(
+            ValueError, "清单不符"
+        ):
+            d.import_evaluations(doc, self.url, "unit-token-only")
+        self.assertEqual(self.server.received, [])
+
+
+if __name__ == "__main__":
+    unittest.main()
