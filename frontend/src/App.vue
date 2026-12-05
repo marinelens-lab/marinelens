@@ -9,7 +9,11 @@ import {
   nextTick,
 } from "vue";
 import { ElMessage, ElMessageBox } from "element-plus";
-import * as echarts from "echarts";
+import * as echarts from "echarts/core";
+import { PieChart } from "echarts/charts";
+import { TooltipComponent, GraphicComponent } from "echarts/components";
+import { CanvasRenderer } from "echarts/renderers";
+echarts.use([PieChart, TooltipComponent, GraphicComponent, CanvasRenderer]);
 import { api, post, notify, type Profile, type Row } from "./api";
 import ProtectedImage from "./components/ProtectedImage.vue";
 import BoxEditor from "./components/BoxEditor.vue";
@@ -17,14 +21,69 @@ import AdminPanel from "./components/AdminPanel.vue";
 import ProfilePanel from "./components/ProfilePanel.vue";
 import CommunityPanel from "./components/CommunityPanel.vue";
 import AdminContactLauncher from "./components/AdminContactLauncher.vue";
+import AppIcon from "./components/AppIcon.vue";
+import ModelLibrary from "./components/ModelLibrary.vue";
+
+const mobileNav = ref(false);
+const creditsOpen = ref(false);
+const visibleModelIds = ref<string[]>([]);
+const navigation = [
+  {
+    label: "识别工作区",
+    items: [
+      { key: "surveys", name: "调查工作台" },
+      { key: "models", name: "模型库" },
+      { key: "rankings", name: "模型排行榜" },
+      { key: "records", name: "识别记录" },
+    ],
+  },
+  {
+    label: "交流与账户",
+    items: [
+      { key: "community", name: "社区" },
+      { key: "profile", name: "个人主页" },
+    ],
+  },
+];
+function navigate(key: string) {
+  page.value = key;
+  mobileNav.value = false;
+}
+function boardLabel(board: Row) {
+  return `${board.dataset_name || "评测版本"} · ${board.member_count ?? ""}个模型 · ${board.id.slice(-6)}`;
+}
+const comparisonCandidates = ref<Row[]>([]);
+const comparisonIds = ref<string[]>([]);
+const comparisonLoading = ref(false);
+let comparisonGeneration = 0;
+let comparisonOpenGeneration = 0;
+async function chooseComparison() {
+  const generation = ++comparisonGeneration;
+  const ids = [...comparisonIds.value];
+  comparison.value = [];
+  comparisonLoading.value = ids.length === 2;
+  if (ids.length !== 2) return;
+  try {
+    const rows = await Promise.all(ids.map((id) => api("/results/" + id)));
+    if (generation === comparisonGeneration) comparison.value = rows;
+  } catch (error) {
+    if (generation === comparisonGeneration) throw error;
+  } finally {
+    if (generation === comparisonGeneration) comparisonLoading.value = false;
+  }
+}
 
 const logged = ref(!!localStorage.getItem("marine-token")),
   username = ref(localStorage.getItem("marine-user") || "");
 const profile = ref<Profile | null>(null);
 const profileLoading = ref(false);
 const avatarUrl = ref("");
-const displayName = computed(() => profile.value?.display_name || username.value);
-const avatarInitial = computed(() => Array.from(displayName.value)[0]?.toUpperCase() || "?");
+const displayName = computed(
+  () => profile.value?.display_name || username.value,
+);
+const avatarInitial = computed(
+  () => Array.from(displayName.value)[0]?.toUpperCase() || "?",
+);
 let avatarRequest = 0;
 const loginForm = ref({ username: "", password: "" }),
   registering = ref(false),
@@ -39,6 +98,67 @@ const selectedImages = ref<string[]>([]),
   selectedModels = ref<string[]>([]),
   uploads = ref<Row[]>([]),
   confidence = ref(0.25);
+type WeightIdentity = { version: string; sha256: string };
+const selectedWeights = ref<Record<string, WeightIdentity>>({});
+function weightIdentity(weight: Row | undefined): WeightIdentity | null {
+  if (
+    typeof weight?.version !== "string" ||
+    !weight.version ||
+    typeof weight.sha256 !== "string" ||
+    !/^[a-f0-9]{64}$/i.test(weight.sha256)
+  )
+    return null;
+  return { version: weight.version, sha256: weight.sha256.toLowerCase() };
+}
+function sameWeight(
+  a: WeightIdentity | null | undefined,
+  b: WeightIdentity | null | undefined,
+) {
+  return !!a && !!b && a.version === b.version && a.sha256 === b.sha256;
+}
+function changeSelectedModels(ids: string[]) {
+  const snapshots: Record<string, WeightIdentity> = {};
+  for (const id of ids) {
+    const identity =
+      selectedWeights.value[id] ||
+      weightIdentity(models.value.find((m) => m.id === id)?.active_weight);
+    if (identity) snapshots[id] = { ...identity };
+  }
+  selectedModels.value = ids;
+  selectedWeights.value = snapshots;
+}
+const selectedWeightChanged = computed(() =>
+  selectedModels.value.some(
+    (id) =>
+      !sameWeight(
+        selectedWeights.value[id],
+        weightIdentity(models.value.find((m) => m.id === id)?.active_weight),
+      ),
+  ),
+);
+function rankingSelectionReason(row: Row) {
+  const model = models.value.find((m) => m.id === row.model_id);
+  if (!model?.can_infer) return "当前权重未就绪";
+  const registered = model.weights?.find(
+    (w: Row) => w.id === row.weight_id && w.version === row.weight_version,
+  );
+  const evaluated = weightIdentity(registered);
+  const active = weightIdentity(model.active_weight);
+  if (!evaluated || !active) return "评测权重身份不完整";
+  return sameWeight(evaluated, active) ? "" : "评测权重与当前版本不同";
+}
+function useRankedModel(row: Row) {
+  const reason = rankingSelectionReason(row);
+  if (reason) {
+    ElMessage.warning(reason);
+    return;
+  }
+  const model = models.value.find((m) => m.id === row.model_id);
+  const registered = model?.weights?.find(
+    (w: Row) => w.id === row.weight_id && w.version === row.weight_version,
+  );
+  useModel(row.model_id, weightIdentity(registered) || undefined);
+}
 const surveyDialog = ref(false),
   editingSurvey = ref(""),
   surveyForm = ref<Row>({
@@ -47,19 +167,20 @@ const surveyDialog = ref(false),
     location: "",
     description: "",
   });
+const emptyTaskFilters = () => ({
+  survey_id: "",
+  model_id: "",
+  class_id: "",
+  status: "",
+  review: "",
+  from: "",
+  to: "",
+  page: 1,
+  size: 10,
+});
 const records = ref<Row[]>([]),
   total = ref(0),
-  filters = ref<Row>({
-    survey_id: "",
-    model_id: "",
-    class_id: "",
-    status: "",
-    review: "",
-    from: "",
-    to: "",
-    page: 1,
-    size: 10,
-  });
+  filters = ref<Row>(emptyTaskFilters());
 const stats = ref<Row | null>(null),
   statScope = ref("original"),
   includeDiver = ref(false),
@@ -178,6 +299,17 @@ async function authenticate() {
   busy.value = false;
 }
 function clearSession() {
+  mobileNav.value = false;
+  comparisonGeneration++;
+  comparisonOpenGeneration++;
+  comparisonLoading.value = false;
+  comparisonCandidates.value = [];
+  comparisonIds.value = [];
+  selectedModels.value = [];
+  selectedWeights.value = {};
+  selectedSurvey.value = "";
+  filters.value = emptyTaskFilters();
+  total.value = 0;
   logged.value = false;
   isAdmin.value = false;
   contactSettingsRequest.value = 0;
@@ -205,7 +337,9 @@ async function logout() {
 }
 async function initialize() {
   await Promise.all([
-    api("/auth/me").then((account) => (isAdmin.value = account.role === "ADMIN")),
+    api("/auth/me").then(
+      (account) => (isAdmin.value = account.role === "ADMIN"),
+    ),
     run(loadProfile),
     loadSurveys(),
     loadModels(),
@@ -215,11 +349,11 @@ async function initialize() {
   await loadRecords();
 }
 function openProfile() {
-  page.value = "profile";
+  navigate("profile");
   if (!profile.value) void run(loadProfile);
 }
 function openContactSettings() {
-  page.value = "admin";
+  navigate("admin");
   contactSettingsRequest.value++;
 }
 async function loadProfile() {
@@ -232,7 +366,8 @@ async function loadProfile() {
     profile.value = current;
     await loadAvatar();
   } finally {
-    if (token === localStorage.getItem("marine-token")) profileLoading.value = false;
+    if (token === localStorage.getItem("marine-token"))
+      profileLoading.value = false;
   }
 }
 async function loadAvatar() {
@@ -251,7 +386,8 @@ function replaceAvatar(url: string) {
   avatarUrl.value = url;
 }
 function updateProfile(updated: Profile) {
-  if (profile.value) profile.value = { ...updated, has_avatar: profile.value.has_avatar };
+  if (profile.value)
+    profile.value = { ...updated, has_avatar: profile.value.has_avatar };
 }
 function updateAvatar(hasAvatar: boolean) {
   if (!profile.value) return;
@@ -265,8 +401,10 @@ async function loadSurveys() {
 }
 async function loadModels() {
   models.value = await api("/models");
-  selectedModels.value = selectedModels.value.filter((id) =>
-    models.value.some((model) => model.id === id && model.can_infer),
+  changeSelectedModels(
+    selectedModels.value.filter((id) =>
+      models.value.some((model) => model.id === id && model.can_infer),
+    ),
   );
 }
 async function loadImages() {
@@ -381,18 +519,26 @@ async function chooseFiles(event: Event) {
 }
 async function createTasks() {
   await run(async () => {
+    if (selectedWeightChanged.value)
+      throw new Error("模型权重已变化，请重新选择模型后开始识别");
+    const expectedWeights = Object.fromEntries(
+      selectedModels.value.map((id) => [id, { ...selectedWeights.value[id] }]),
+    );
     const response = await post("/tasks", {
       image_ids: selectedImages.value,
       model_ids: selectedModels.value,
       confidence: confidence.value,
+      expected_weights: expectedWeights,
     });
     const failures = response.children.filter(
       (c: Row) => !c.ok || c.task.status === "FAILED",
     );
     ElMessage({
       type: failures.length ? "warning" : "success",
-      message: `已创建 ${response.children.length} 个子任务，${failures.length} 个未就绪或失败`,
+      message: `已创建 ${response.children.filter((c: Row) => c.task?.id).length} 个子任务，${failures.length} 个未就绪或失败${failures.length ? "；" + (failures[0].error || failures[0].task?.error || "请检查模型运行状态") : ""}`,
     });
+    if (failures.length) await loadModels();
+    if (!response.children.some((c: Row) => c.task?.id)) return;
     page.value = "records";
     filters.value.survey_id = selectedSurvey.value;
     filters.value.page = 1;
@@ -500,10 +646,12 @@ async function saveReview(confirmed: boolean) {
   });
 }
 async function compare(imageId: string) {
+  const generation = ++comparisonOpenGeneration;
   await run(async () => {
     const response = await api(
       `/tasks?image_id=${imageId}&status=COMPLETED&size=100`,
     );
+    if (generation !== comparisonOpenGeneration) return;
     const distinct: Row[] = [];
     for (const t of response.items)
       if (!distinct.some((v) => v.model_id === t.model_id)) distinct.push(t);
@@ -513,10 +661,10 @@ async function compare(imageId: string) {
       );
       return;
     }
-    comparison.value = await Promise.all(
-      distinct.slice(0, 2).map((v) => api("/results/" + v.result_id)),
-    );
-    compareDialog.value = true;
+    comparisonCandidates.value = distinct;
+    comparisonIds.value = distinct.slice(0, 2).map((v) => v.result_id);
+    await chooseComparison();
+    if (generation === comparisonOpenGeneration) compareDialog.value = true;
   });
 }
 async function exportSurvey() {
@@ -574,14 +722,34 @@ async function rank() {
         (weights[key === "class_ap" ? `ap_${classAP.value}` : key] =
           metricWeights.value[key]),
     );
+  if (!Object.values(weights).some((v) => Number(v) > 0)) {
+    ElMessage.warning("请至少选择一个指标并设置正权重");
+    return;
+  }
   ranking.value = await post(`/leaderboards/${boardId.value}/rank`, {
     weights,
+    visible_model_ids: visibleModelIds.value,
   });
 }
-function useModel(id: string) {
+function useModel(id: string, expected?: WeightIdentity) {
+  const model = models.value.find((m) => m.id === id);
+  const active = weightIdentity(model?.active_weight);
+  if (
+    !model?.can_infer ||
+    !active ||
+    (expected && !sameWeight(expected, active))
+  ) {
+    ElMessage.warning("此权重当前不可用于识别，请刷新状态后重新选择");
+    return;
+  }
   selectedModels.value = [id];
-  page.value = "surveys";
-  ElMessage.info("请勾选调查图片，再创建识别任务");
+  selectedWeights.value = { [id]: { ...(expected || active) } };
+  navigate("surveys");
+  ElMessage.info(
+    selectedImages.value.length
+      ? `模型已选好，保留了 ${selectedImages.value.length} 张已选图片`
+      : "模型已选好，勾选图片即可开始识别",
+  );
 }
 function resized() {
   chart.value?.resize();
@@ -593,6 +761,14 @@ watch(selectedSurvey, () =>
   }),
 );
 watch([statScope, includeDiver], () => run(loadStats));
+watch(compareDialog, (open) => {
+  if (!open) {
+    comparisonGeneration++;
+    comparisonOpenGeneration++;
+    comparisonLoading.value = false;
+    comparison.value = [];
+  }
+});
 watch(page, async (p) => {
   if (p === "surveys") {
     await nextTick();
@@ -621,6 +797,8 @@ onMounted(() => {
   }, 3000);
 });
 onUnmounted(() => {
+  comparisonGeneration++;
+  comparisonOpenGeneration++;
   clearInterval(timer);
   chart.value?.dispose();
   avatarRequest++;
@@ -634,26 +812,32 @@ onUnmounted(() => {
   <main v-if="!logged" class="auth-layout">
     <section class="auth-story">
       <div class="brand">
-        <svg viewBox="0 0 40 40">
-          <path d="M4 23C10 6 29 6 35 23M4 28c7-8 12 8 20 0s10 0 12 0" /></svg
-        >MarineLens
+        <span class="brand-symbol"><AppIcon name="waves" :size="29" /></span
+        ><span>MarineLens<small>海镜 · 海洋观察</small></span>
       </div>
-      <span class="eyebrow">海洋调查 · 从图像到记录</span>
-      <h1>看见海洋，<br />留下可复核的观察。</h1>
-      <p>整理调查图片，比较检测结果，与团队一起建立有据可查的海洋生物资料。</p>
-      <div class="auth-sea">
-        <svg viewBox="0 0 600 200">
-          <path
-            d="M0 100Q150 0 300 100T600 100M0 130Q150 30 300 130T600 130M0 160Q150 60 300 160T600 160"
-          />
-        </svg>
+      <div class="auth-statement">
+        <span class="eyebrow">A CLOSER LOOK AT THE OCEAN</span>
+        <h1>看见海洋，<br />记录每一次发现。</h1>
+        <p>从水下影像到生物识别，<br />让观察有依据，让结果可追溯。</p>
       </div>
-      <small>软件工程课程项目 · 首版</small>
+      <div class="auth-story-bottom">
+        <div class="auth-feature">
+          <AppIcon name="fish" /><span>多模型识别</span
+          ><span class="mini-divider"></span><span>人工复核</span
+          ><span class="mini-divider"></span><span>资料归档</span>
+        </div>
+        <a
+          href="https://unsplash.com/photos/Uu1CtKngEXY"
+          target="_blank"
+          rel="noopener noreferrer"
+          >摄影：Naja Bertolt Jensen / Unsplash</a
+        >
+      </div>
     </section>
     <section class="auth-card">
-      <span class="eyebrow">欢迎使用 MARINELENS</span>
+      <span class="eyebrow">WELCOME TO MARINELENS</span>
       <h2>{{ registering ? "创建账户" : "登录工作台" }}</h2>
-      <p class="muted">调查与识别记录保存在你的账户下。</p>
+      <p class="muted">登录后，继续你的海洋观察与识别工作。</p>
       <el-form @submit.prevent="authenticate" label-position="top"
         ><el-form-item label="用户名"
           ><el-input
@@ -684,42 +868,67 @@ onUnmounted(() => {
       >
     </section>
   </main>
-  <div v-else class="app-layout">
-    <aside class="sidebar">
+  <div v-else class="app-layout" @keydown.esc="mobileNav = false">
+    <button
+      v-if="mobileNav"
+      class="sidebar-backdrop"
+      aria-label="收起导航"
+      @click="mobileNav = false"
+    ></button>
+    <aside class="sidebar" :class="{ open: mobileNav }">
       <div class="brand">
-        <svg viewBox="0 0 40 40">
-          <path d="M4 23C10 6 29 6 35 23M4 28c7-8 12 8 20 0s10 0 12 0" /></svg
-        >MarineLens
+        <span class="brand-symbol"><AppIcon name="waves" :size="28" /></span
+        ><span>MarineLens<small>海镜 · 海洋观察</small></span>
       </div>
-      <div class="sidebar-label">工作空间</div>
-      <nav>
-        <button
-          v-for="(title, key) in pageNames"
-          :key="key"
-          :class="{ active: page === key }"
-          @click="page = String(key)"
-        >
-          <span class="nav-mark">{{
-            { surveys: "◫", models: "◈", rankings: "▥", records: "▤", community: "◎" }[
-              key as string
-            ]
-          }}</span
-          >{{ title }}
-        </button>
-        <button v-if="isAdmin" :class="{ active: page === 'admin' }" @click="contactSettingsRequest = 0; page = 'admin'">
-          <span class="nav-mark" aria-hidden="true">⚙</span>管理后台
-        </button>
+      <nav aria-label="主导航">
+        <div v-for="group in navigation" :key="group.label" class="nav-group">
+          <div class="sidebar-label">{{ group.label }}</div>
+          <button
+            v-for="item in group.items"
+            :key="item.key"
+            :class="{ active: page === item.key }"
+            :aria-current="page === item.key ? 'page' : undefined"
+            @click="navigate(item.key)"
+          >
+            <AppIcon :name="item.key" /><span>{{ item.name }}</span
+            ><span v-if="item.key === 'models'" class="nav-count">{{
+              models.length
+            }}</span>
+          </button>
+        </div>
+        <div v-if="isAdmin" class="nav-group">
+          <div class="sidebar-label">管理与维护</div>
+          <button
+            :class="{ active: page === 'admin' }"
+            @click="
+              contactSettingsRequest = 0;
+              navigate('admin');
+            "
+          >
+            <AppIcon name="admin" /><span>管理后台</span>
+          </button>
+        </div>
       </nav>
       <div class="sidebar-foot">
-        <span class="version-label">首版 · 本地工作台</span>
-        <p>RUOD · 十类目标<br />预测与人工复核分别留存</p>
+        <div class="sidebar-observation">
+          <AppIcon name="compass" :size="24" /><span
+            >每一次观察，都值得记录。<small>RUOD · 十类目标识别</small></span
+          >
+        </div>
         <div class="account">
-          <button type="button" class="account-profile" aria-label="个人主页" @click="openProfile">
+          <button
+            type="button"
+            class="account-profile"
+            aria-label="个人主页"
+            @click="openProfile"
+          >
             <span class="avatar">
               <img v-if="avatarUrl" :src="avatarUrl" alt="" />
               <template v-else>{{ avatarInitial }}</template>
             </span>
-            <span class="account-name" :title="displayName">{{ displayName }}</span>
+            <span class="account-name" :title="displayName">{{
+              displayName
+            }}</span>
           </button>
           <el-button link @click="logout">退出</el-button>
         </div>
@@ -727,10 +936,36 @@ onUnmounted(() => {
     </aside>
     <div class="main-shell">
       <header class="topbar">
-        <span>海洋生物识别与调查资料管理系统</span
-        ><span class="muted">工作空间 / {{ page === 'profile' ? '个人主页' : page === 'admin' ? '管理后台' : pageNames[page] }}</span>
+        <div class="topbar-breadcrumb">
+          <button
+            class="mobile-nav-button"
+            aria-label="展开导航"
+            :aria-expanded="mobileNav"
+            @click="mobileNav = !mobileNav"
+          >
+            <AppIcon name="menu" /></button
+          ><span>工作空间</span><span class="breadcrumb-slash">/</span
+          ><strong>{{
+            page === "profile"
+              ? "个人主页"
+              : page === "admin"
+                ? "管理后台"
+                : pageNames[page]
+          }}</strong>
+        </div>
+        <div class="topbar-tools">
+          <span class="workspace-label">海洋生物识别与资料管理</span
+          ><el-button v-if="page !== 'surveys'" @click="navigate('surveys')"
+            >返回工作台</el-button
+          >
+        </div>
         <div class="mobile-account">
-          <button type="button" class="account-profile" aria-label="个人主页" @click="openProfile">
+          <button
+            type="button"
+            class="account-profile"
+            aria-label="个人主页"
+            @click="openProfile"
+          >
             <span class="avatar">
               <img v-if="avatarUrl" :src="avatarUrl" alt="" />
               <template v-else>{{ avatarInitial }}</template>
@@ -745,21 +980,36 @@ onUnmounted(() => {
           RUOD 实测效果。
         </div>
         <section v-if="page === 'surveys'">
-          <div class="page-heading">
+          <div class="page-heading workspace-hero">
             <div>
-              <span class="eyebrow">FIELDWORK / 调查资料</span>
+              <span class="eyebrow">YOUR OCEAN WORKSPACE</span>
               <h1>调查工作台</h1>
-              <p class="muted">从一组水下图片开始，管理识别与复核全过程。</p>
+              <p class="muted">
+                从一组水下图片开始，让每次识别与复核都有迹可循。
+              </p>
             </div>
             <el-button type="primary" @click="newSurvey()">新建调查</el-button>
           </div>
           <div v-if="!surveys.length" class="panel empty-state">
-            <div class="empty-symbol">≈</div>
+            <div class="empty-symbol">
+              <AppIcon name="surveys" :size="38" />
+            </div>
             <h2>建立你的第一次调查</h2>
             <p>填写名称、时间与地点，再上传图片开始整理。</p>
             <el-button type="primary" @click="newSurvey()">创建调查</el-button>
           </div>
           <template v-else>
+            <div class="workflow-steps" aria-label="识别操作流程">
+              <span :class="{ done: images.length > 0 }"
+                ><AppIcon name="upload" :size="18" />上传调查图片</span
+              ><span :class="{ done: selectedModels.length > 0 }"
+                ><AppIcon name="models" :size="18" />参考指标选择模型</span
+              ><span :class="{ done: completed > 0 }"
+                ><AppIcon name="records" :size="18" />识别与人工复核</span
+              ><span :class="{ done: (stats?.confirmed || 0) > 0 }"
+                ><AppIcon name="check" :size="18" />统计与导出</span
+              >
+            </div>
             <div class="survey-toolbar panel">
               <el-select
                 v-model="selectedSurvey"
@@ -837,8 +1087,10 @@ onUnmounted(() => {
                   <el-button link @click="uploads = []">收起上传记录</el-button>
                 </div>
                 <div v-if="!images.length" class="upload-empty">
-                  <span>＋</span>
-                  <h3>上传本次调查的图片</h3>
+                  <span class="upload-icon"
+                    ><AppIcon name="upload" :size="32"
+                  /></span>
+                  <h3>把水下影像，变成观察记录</h3>
                   <p>原始文件、图片尺寸与所属调查会一并保存。</p>
                 </div>
                 <div v-else class="image-grid">
@@ -865,10 +1117,15 @@ onUnmounted(() => {
                     >
                   </article>
                 </div>
-                <div class="inference-bar">
-                  <span>已选 {{ selectedImages.length }} 张</span
+                <div
+                  class="inference-bar"
+                  :class="{ 'has-selection': selectedImages.length > 0 }"
+                >
+                  <span class="selection-count"
+                    >已选 <b>{{ selectedImages.length }}</b> 张</span
                   ><el-select
                     v-model="selectedModels"
+                    @change="changeSelectedModels"
                     multiple
                     :multiple-limit="2"
                     placeholder="选择 1–2 个模型"
@@ -891,11 +1148,27 @@ onUnmounted(() => {
                     style="width: 100px"
                   /><el-button
                     type="primary"
-                    :disabled="!selectedImages.length || !selectedModels.length"
+                    :disabled="
+                      !selectedImages.length ||
+                      !selectedModels.length ||
+                      selectedWeightChanged
+                    "
                     @click="createTasks"
                     >开始识别</el-button
                   >
                 </div>
+                <div class="inference-help">
+                  <el-button link @click="navigate('rankings')"
+                    >不知道选哪个？查看模型评测</el-button
+                  >
+                </div>
+                <p
+                  v-if="selectedWeightChanged"
+                  class="error-text small"
+                  role="status"
+                >
+                  模型权重已变化。请移除并重新选择模型，确认当前版本后再识别。
+                </p>
                 <p class="muted small">
                   工作置信度
                   {{
@@ -963,70 +1236,14 @@ onUnmounted(() => {
             </div>
           </template>
         </section>
-        <section v-else-if="page === 'models'">
-          <div class="page-heading">
-            <div>
-              <span class="eyebrow">MODEL LIBRARY / 模型库</span>
-              <h1>认识模型，再作选择</h1>
-              <p class="muted">
-                统一 Ultralytics 接口，独立记录模型规模、权重版本与实测来源。
-              </p>
-            </div>
-            <el-button @click="run(loadModels)">刷新状态</el-button>
-          </div>
-          <div class="info-banner">
-            正式识别需要登记并加载对应的 RUOD 权重。模型性能见已导入的统一评测记录。
-          </div>
-          <div class="panel">
-            <el-table :data="models" row-key="id"
-              ><el-table-column label="模型" min-width="190"
-                ><template #default="{ row }"
-                  ><strong>{{ row.name }}</strong>
-                  <div class="muted small">
-                    {{ row.family }} / {{ row.scale }}
-                  </div></template
-                ></el-table-column
-              ><el-table-column label="状态" width="155"
-                ><template #default="{ row }"
-                  ><el-tag :type="row.can_infer ? 'success' : 'info'">{{
-                    row.state
-                  }}</el-tag></template
-                ></el-table-column
-              ><el-table-column label="权重版本" min-width="150"
-                ><template #default="{ row }">{{
-                  row.active_weight?.version || "尚未加载 RUOD 权重"
-                }}</template></el-table-column
-              ><el-table-column label="类别" width="140"
-                ><template #default>RUOD 十类</template></el-table-column
-              ><el-table-column label="操作" width="180"
-                ><template #default="{ row }"
-                  ><el-button link @click="modelDetail(row.id)">详情</el-button
-                  ><el-button
-                    link
-                    type="primary"
-                    :disabled="!row.can_infer"
-                    @click="useModel(row.id)"
-                    >用于识别</el-button
-                  ></template
-                ></el-table-column
-              ></el-table
-            >
-          </div>
-          <div class="panel class-reference">
-            <h2>类别与统计范围</h2>
-            <div class="class-chips">
-              <el-tag
-                v-for="c in classes"
-                :key="c.id"
-                :type="c.id === 6 ? 'info' : 'success'"
-                >{{ c.chinese }} · {{ c.english }}</el-tag
-              >
-            </div>
-            <p class="muted">
-              类别编号以实际标注为准（0–9）。潜水员归入其他目标，默认不计入生物分布。
-            </p>
-          </div>
-        </section>
+        <ModelLibrary
+          v-else-if="page === 'models'"
+          :models="models"
+          :classes="classes"
+          @refresh="run(loadModels)"
+          @detail="modelDetail"
+          @use="useModel"
+        />
         <section v-else-if="page === 'rankings'">
           <div class="page-heading">
             <div>
@@ -1057,8 +1274,25 @@ onUnmounted(() => {
                   v-for="b in boardList"
                   :key="b.id"
                   :value="b.id"
-                  :label="b.id"
+                  :label="boardLabel(b)"
               /></el-select>
+              <div class="ranking-display-filter">
+                <span>展示模型</span
+                ><el-select
+                  v-model="visibleModelIds"
+                  multiple
+                  collapse-tags
+                  clearable
+                  placeholder="全部模型（筛选不改变评分参照）"
+                  aria-label="筛选榜单模型"
+                  @change="run(rank)"
+                  ><el-option
+                    v-for="m in models"
+                    :key="m.id"
+                    :value="m.id"
+                    :label="m.name"
+                /></el-select>
+              </div>
               <div v-if="ranking?.context" class="benchmark-context">
                 <el-tag
                   v-if="ranking.context.provenance === 'fixture'"
@@ -1171,10 +1405,27 @@ onUnmounted(() => {
                       row.score.toFixed(2)
                     }}</strong></template
                   ></el-table-column
-                ><el-table-column label="类别 AP"
+                ><el-table-column
+                  :label="className(classAP) + ' AP50–95'"
+                  min-width="115"
                   ><template #default="{ row }">{{
                     fmt(row.metrics.per_class_ap?.[classAP])
                   }}</template></el-table-column
+                ><el-table-column label="操作" min-width="100" fixed="right"
+                  ><template #default="{ row }"
+                    ><el-button
+                      link
+                      type="primary"
+                      :disabled="!!rankingSelectionReason(row)"
+                      :title="
+                        rankingSelectionReason(row) || '使用此评测对应的权重'
+                      "
+                      @click="useRankedModel(row)"
+                      >用于识别</el-button
+                    ><small v-if="rankingSelectionReason(row)" class="muted">{{
+                      rankingSelectionReason(row)
+                    }}</small></template
+                  ></el-table-column
                 ></el-table
               >
               <p v-if="ranking?.excluded.length" class="fixture-note">
@@ -1203,7 +1454,11 @@ onUnmounted(() => {
             </div></template
           >
         </section>
-        <AdminPanel v-else-if="page === 'admin' && isAdmin" :contact-request="contactSettingsRequest" @models-changed="run(loadModels)" />
+        <AdminPanel
+          v-else-if="page === 'admin' && isAdmin"
+          :contact-request="contactSettingsRequest"
+          @models-changed="run(loadModels)"
+        />
         <CommunityPanel v-else-if="page === 'community'" />
         <template v-else-if="page === 'profile'">
           <ProfilePanel
@@ -1371,11 +1626,17 @@ onUnmounted(() => {
           </div>
         </section>
         <footer class="workspace-footer">
-          MarineLens · 结果来源可查，人工复核可追溯。
+          <span>MarineLens · 看见海洋，记录发现。</span
+          ><el-button link @click="creditsOpen = true"
+            >设计与素材来源</el-button
+          >
         </footer>
       </div>
     </div>
-    <AdminContactLauncher :is-admin="isAdmin" @open-settings="openContactSettings" />
+    <AdminContactLauncher
+      :is-admin="isAdmin"
+      @open-settings="openContactSettings"
+    />
     <el-dialog
       v-model="surveyDialog"
       :title="editingSurvey ? '编辑调查' : '新建调查'"
@@ -1543,7 +1804,27 @@ onUnmounted(() => {
       v-model="compareDialog"
       title="同图双模型对比"
       width="min(1440px,96vw)"
-      ><div class="compare-grid">
+      ><div class="comparison-toolbar">
+        <span>选择同一张图的两份模型结果</span
+        ><el-select
+          v-model="comparisonIds"
+          multiple
+          :multiple-limit="2"
+          aria-label="对比模型结果"
+          @change="run(chooseComparison)"
+          ><el-option
+            v-for="item in comparisonCandidates"
+            :key="item.result_id"
+            :value="item.result_id"
+            :label="
+              (models.find((m) => m.id === item.model_id)?.name ||
+                item.model_id) +
+              ' · ' +
+              item.weight_version
+            "
+        /></el-select>
+      </div>
+      <div v-if="comparison.length === 2" class="compare-grid">
         <article v-for="r in comparison" :key="r.id">
           <h2>
             {{ r.model_id }} <small>{{ r.weight_version }}</small>
@@ -1563,8 +1844,12 @@ onUnmounted(() => {
             >打开结果与复核</el-button
           >
         </article>
-      </div></el-dialog
-    >
+      </div>
+      <p v-else-if="comparisonLoading" class="muted" role="status">
+        正在加载对比结果…
+      </p>
+      <el-empty v-else description="请选择两份不同模型的结果进行对比"
+    /></el-dialog>
     <el-drawer
       :model-value="!!detailModel"
       @close="detailModel = null"
@@ -1580,8 +1865,11 @@ onUnmounted(() => {
           ><el-descriptions-item label="状态">{{
             detailModel.state
           }}</el-descriptions-item
-          ><el-descriptions-item label="初始化权重"
-            >{{ detailModel.init_weight ? `${detailModel.init_weight}（非 RUOD 权重）` : '未填写' }}</el-descriptions-item
+          ><el-descriptions-item label="初始化权重">{{
+            detailModel.init_weight
+              ? `${detailModel.init_weight}（非 RUOD 权重）`
+              : "未填写"
+          }}</el-descriptions-item
           ><el-descriptions-item label="实现来源"
             ><a
               v-if="detailModel.source_url"
@@ -1633,4 +1921,35 @@ onUnmounted(() => {
       ></el-drawer
     >
   </div>
+  <el-dialog
+    v-model="creditsOpen"
+    title="设计与素材来源"
+    width="min(560px,94vw)"
+    ><p>
+      界面结构参考海洋科研与生物资料网站的信息组织方式，结合本项目的识别、复核和归档流程重新设计。
+    </p>
+    <p>
+      <a
+        href="https://oceancensus.org/"
+        target="_blank"
+        rel="noopener noreferrer"
+        >Ocean Census</a
+      >
+      ·
+      <a
+        href="https://www.mbari.org/education/animals-of-the-deep/"
+        target="_blank"
+        rel="noopener noreferrer"
+        >MBARI</a
+      >
+    </p>
+    <p>
+      海洋背景摄影：<a
+        href="https://unsplash.com/photos/Uu1CtKngEXY"
+        target="_blank"
+        rel="noopener noreferrer"
+        >Naja Bertolt Jensen / Unsplash</a
+      >。该摄影仅用于界面背景，不属于识别结果。
+    </p></el-dialog
+  >
 </template>

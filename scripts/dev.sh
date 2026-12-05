@@ -2,7 +2,11 @@
 set -euo pipefail
 repo_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
 cd "$repo_dir"
-if [[ -f .env ]]; then set -a; source .env; set +a; fi
+# Wrappers may load .env before applying their final isolated configuration.
+# Direct dev.sh startup keeps the existing .env behavior.
+if [[ ${MARINELENS_ENV_LOADED:-false} != true && -f .env ]]; then
+  set -a; source .env; set +a
+fi
 runtime_dir=${MARINE_RUNTIME:-$HOME/marinelens-runtime}
 export JAVA_HOME=${JAVA_HOME:-$runtime_dir/tools/jdk-17.0.21.1+2}
 export PATH="$JAVA_HOME/bin:$PATH"

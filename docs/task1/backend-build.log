@@ -1,0 +1,68 @@
+[INFO] Scanning for projects...
+[INFO]
+[INFO] -----------------< org.marinelens:marinelens-backend >------------------
+[INFO] Building marinelens-backend 0.1.0
+[INFO]   from pom.xml
+[INFO] --------------------------------[ jar ]---------------------------------
+[INFO]
+[INFO] --- resources:3.3.1:resources (default-resources) @ marinelens-backend ---
+[INFO] Copying 1 resource from src/main/resources to target/classes
+[INFO] Copying 5 resources from src/main/resources to target/classes
+[INFO]
+[INFO] --- compiler:3.14.1:compile (default-compile) @ marinelens-backend ---
+[INFO] Nothing to compile - all classes are up to date.
+[INFO]
+[INFO] --- resources:3.3.1:testResources (default-testResources) @ marinelens-backend ---
+[INFO] skip non existing resourceDirectory /home/shen/marinelens-runtime/task1/build/backend/src/test/resources
+[INFO]
+[INFO] --- compiler:3.14.1:testCompile (default-testCompile) @ marinelens-backend ---
+[INFO] Recompiling the module because of changed source code.
+[INFO] Compiling 6 source files with javac [debug parameters release 17] to target/test-classes
+[INFO] /home/shen/marinelens-runtime/task1/build/backend/src/test/java/org/marinelens/RankingTest.java: Some input files use unchecked or unsafe operations.
+[INFO] /home/shen/marinelens-runtime/task1/build/backend/src/test/java/org/marinelens/RankingTest.java: Recompile with -Xlint:unchecked for details.
+[INFO]
+[INFO] --- surefire:3.5.4:test (default-test) @ marinelens-backend ---
+[INFO] Using auto detected provider org.apache.maven.surefire.junitplatform.JUnitPlatformProvider
+[INFO]
+[INFO] -------------------------------------------------------
+[INFO]  T E S T S
+[INFO] -------------------------------------------------------
+[INFO] Running org.marinelens.AuthTest
+22:00:05.534 [main] INFO org.springframework.mock.web.MockServletContext -- Initializing Spring TestDispatcherServlet ''
+22:00:05.539 [main] INFO org.springframework.test.web.servlet.TestDispatcherServlet -- Initializing Servlet ''
+22:00:05.547 [main] INFO org.springframework.test.web.servlet.TestDispatcherServlet -- Completed initialization in 4 ms
+22:00:05.807 [main] INFO org.springframework.mock.web.MockServletContext -- Initializing Spring TestDispatcherServlet ''
+22:00:05.807 [main] INFO org.springframework.test.web.servlet.TestDispatcherServlet -- Initializing Servlet ''
+22:00:05.808 [main] INFO org.springframework.test.web.servlet.TestDispatcherServlet -- Completed initialization in 1 ms
+22:00:05.870 [main] INFO org.springframework.mock.web.MockServletContext -- Initializing Spring TestDispatcherServlet ''
+22:00:05.871 [main] INFO org.springframework.test.web.servlet.TestDispatcherServlet -- Initializing Servlet ''
+22:00:05.871 [main] INFO org.springframework.test.web.servlet.TestDispatcherServlet -- Completed initialization in 0 ms
+[INFO] Tests run: 4, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 1.406 s -- in org.marinelens.AuthTest
+[INFO] Running org.marinelens.RankingTest
+[INFO] Tests run: 7, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.061 s -- in org.marinelens.RankingTest
+[INFO] Running org.marinelens.RegistrationErrorsTest
+22:00:06.362 [main] INFO org.springframework.mock.web.MockServletContext -- Initializing Spring TestDispatcherServlet ''
+22:00:06.363 [main] INFO org.springframework.test.web.servlet.TestDispatcherServlet -- Initializing Servlet ''
+22:00:06.363 [main] INFO org.springframework.test.web.servlet.TestDispatcherServlet -- Completed initialization in 0 ms
+[INFO] Tests run: 5, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.485 s -- in org.marinelens.RegistrationErrorsTest
+[INFO] Running org.marinelens.TaskWeightIdentityTest
+[INFO] Tests run: 6, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.056 s -- in org.marinelens.TaskWeightIdentityTest
+[INFO] Running org.marinelens.AvailableWeightTest
+[INFO] Tests run: 2, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.015 s -- in org.marinelens.AvailableWeightTest
+[INFO]
+[INFO] Results:
+[INFO]
+[INFO] Tests run: 24, Failures: 0, Errors: 0, Skipped: 0
+[INFO]
+[INFO]
+[INFO] --- jar:3.4.2:jar (default-jar) @ marinelens-backend ---
+[INFO]
+[INFO] --- spring-boot:3.5.7:repackage (repackage) @ marinelens-backend ---
+[INFO] Replacing main artifact /home/shen/marinelens-runtime/task1/build/backend/target/marinelens-backend-0.1.0.jar with repackaged archive, adding nested dependencies in BOOT-INF/.
+[INFO] The original artifact has been renamed to /home/shen/marinelens-runtime/task1/build/backend/target/marinelens-backend-0.1.0.jar.original
+[INFO] ------------------------------------------------------------------------
+[INFO] BUILD SUCCESS
+[INFO] ------------------------------------------------------------------------
+[INFO] Total time:  8.729 s
+[INFO] Finished at: 2026-12-05T22:00:07+08:00
+[INFO] ------------------------------------------------------------------------

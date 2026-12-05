@@ -5,10 +5,11 @@ import static org.marinelens.Support.*;
 import jakarta.servlet.http.*;
 import java.time.*;
 import java.util.*;
+import org.springframework.core.annotation.AnnotatedElementUtils;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
-import org.springframework.web.method.HandlerMethod;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.method.HandlerMethod;
 import org.springframework.web.servlet.*;
 import org.springframework.web.servlet.config.annotation.*;
 
@@ -41,7 +42,9 @@ class Auth implements HandlerInterceptor, WebMvcConfigurer {
             hash(token.substring(7)));
     require(!users.isEmpty(), 401, "登录已失效");
     var user = users.get(0);
-    if (h instanceof HandlerMethod handler && AdminApi.class.isAssignableFrom(handler.getBeanType()))
+    if (h instanceof HandlerMethod handler
+        && (AnnotatedElementUtils.hasAnnotation(handler.getBeanType(), AdminOnly.class)
+            || handler.hasMethodAnnotation(AdminOnly.class)))
       require("ADMIN".equals(user.get("account_role")), 403, "需要管理员权限");
     r.setAttribute("uid", user.get("id"));
     r.setAttribute("username", user.get("username"));
@@ -72,9 +75,11 @@ class AuthApi {
   @PostMapping("/login")
   Map<String, Object> login(@RequestBody Map<String, String> b) {
     String pass = b.get("password");
-    var rows = db.queryForList(
-        "SELECT id,username,password_hash,account_role FROM users WHERE username=? AND enabled=TRUE",
-        b.getOrDefault("username", ""));
+    var rows =
+        db.queryForList(
+            "SELECT id,username,password_hash,account_role FROM users WHERE username=? AND"
+                + " enabled=TRUE",
+            b.getOrDefault("username", ""));
     require(
         !rows.isEmpty()
             && validPassword(pass)
@@ -83,24 +88,35 @@ class AuthApi {
         "用户名或密码错误");
     var user = rows.get(0);
     String token = id() + id();
-    int created = db.update(
-        "INSERT INTO sessions(token_hash,user_id,expires_at) SELECT ?,id,? FROM users"
-            + " WHERE id=? AND enabled=TRUE AND password_hash=?",
-        hash(token),
-        java.sql.Timestamp.from(Instant.now().plus(Duration.ofDays(1))),
-        user.get("id"),
-        user.get("password_hash"));
+    int created =
+        db.update(
+            "INSERT INTO sessions(token_hash,user_id,expires_at) SELECT ?,id,? FROM users"
+                + " WHERE id=? AND enabled=TRUE AND password_hash=?",
+            hash(token),
+            java.sql.Timestamp.from(Instant.now().plus(Duration.ofDays(1))),
+            user.get("id"),
+            user.get("password_hash"));
     require(created == 1, 401, "用户名或密码错误");
     return Map.of(
-        "token", token, "username", user.get("username"), "user_id", user.get("id"),
-        "role", user.get("account_role"));
+        "token",
+        token,
+        "username",
+        user.get("username"),
+        "user_id",
+        user.get("id"),
+        "role",
+        user.get("account_role"));
   }
 
   @GetMapping("/me")
   Map<String, Object> me(HttpServletRequest request) {
     return Map.of(
-        "user_id", uid(request), "username", request.getAttribute("username"),
-        "role", request.getAttribute("role"));
+        "user_id",
+        uid(request),
+        "username",
+        request.getAttribute("username"),
+        "role",
+        request.getAttribute("role"));
   }
 
   @PostMapping("/logout")

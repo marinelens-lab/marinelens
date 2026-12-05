@@ -1,0 +1,21 @@
+{
+  "checked_at": "2026-12-05T13:48:31.205115+00:00",
+  "passed": 12,
+  "failed": 0,
+  "checks": [
+    "排行榜拒绝不一致或不完整权重身份：version",
+    "排行榜拒绝不一致或不完整权重身份：sha256",
+    "排行榜拒绝不一致或不完整权重身份：missing_identity",
+    "选模时绑定权重并随任务提交：leaderboard",
+    "选模时绑定权重并随任务提交：library",
+    "选模时绑定权重并随任务提交：manual",
+    "刷新模型列表不将旧选择静默绑定到新权重",
+    "提交时服务端拒绝失配快照，显式重选后才使用新版本",
+    "取消对比选择后，延迟响应不能恢复旧组合",
+    "对比请求乱序返回时只保留最新选择",
+    "手机侧栏头像进入主页后关闭导航和遮罩",
+    "退出和重新登录后不保留已打开的手机菜单"
+  ],
+  "console_errors": [],
+  "provenance": "All API responses are isolated UI fixtures; no database writes, real account or accuracy claims."
+}

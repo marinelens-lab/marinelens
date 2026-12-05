@@ -10,8 +10,8 @@ spring:
       maximum-pool-size: 5
   servlet:
     multipart:
-      max-file-size: 12MB
-      max-request-size: 130MB
+      max-file-size: 128MB
+      max-request-size: 160MB
   jackson:
     time-zone: UTC
 app:

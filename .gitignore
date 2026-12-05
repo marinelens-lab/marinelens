@@ -21,6 +21,7 @@ runtime/
 !docs/evidence/*.log
 !docs/evidence-gpu/*.log
 !docs/evidence-release/*.log
+!docs/task1/*.log
 *.zip
 test-results/
 .DS_Store

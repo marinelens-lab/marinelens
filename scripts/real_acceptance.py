@@ -58,11 +58,10 @@ def main():
     board = None
     expected = {}
     for model in ("yolov8s", "yolo11s", "rtdetr-l"):
-        document = json.loads(
-            (
-                args.evaluation_root / f"{model}-seed2026-b8-v1/evaluation.json"
-            ).read_text()
-        )
+        source = args.evaluation_root / f"{model}-seed2026-b8-v1/evaluation.json"
+        if not source.exists():
+            source = args.evaluation_root / f"{model}-evaluation.json"
+        document = json.loads(source.read_text())
         ev = document["evaluation"]
         assert ev["metadata"]["provenance"] == "real"
         expected[model] = ev
@@ -254,6 +253,9 @@ def main():
         page.get_by_role("button", name="登录", exact=True).click()
         expect(page.get_by_role("heading", name="调查工作台")).to_be_visible()
         expect(page.locator(".image-card")).to_have_count(len(image_ids))
+        expect(page.locator(".image-card img")).to_have_count(len(image_ids))
+        for thumbnail in page.locator(".image-card img").all():
+            thumbnail.evaluate("async e => { await e.decode(); }")
         check(True, "浏览器登录、调查和真实图片持久化展示")
         page.screenshot(path=str(args.output / "workspace.png"), full_page=True)
         page.locator(".image-card .el-checkbox").first.click()
@@ -296,6 +298,14 @@ def main():
         for canvas in compare.locator(".box-canvas").all():
             expect(canvas.locator("g rect").first).to_be_visible()
         check(True, "浏览器同图真实模型预测并排对比")
+        compare.locator(".comparison-toolbar .el-tag__close").last.click()
+        expect(compare.locator(".box-canvas")).to_have_count(0)
+        compare.locator(".comparison-toolbar .el-select").click()
+        page.get_by_role("option").filter(has_text="yolo11s").click()
+        compare.locator(".el-dialog__title").click()
+        expect(compare.locator(".box-canvas")).to_have_count(2)
+        expect(compare.locator(".compare-grid")).to_contain_text("yolo11s")
+        check(True, "三模型同图结果中切换所对比的两份结果")
         wait_for_canvas_images(compare)
         page.screenshot(
             path=str(args.output / "compare.png"), full_page=True, animations="disabled"

@@ -11,6 +11,7 @@ import org.springframework.boot.ApplicationRunner;
 import org.springframework.web.bind.annotation.*;
 
 @RestController
+@AdminOnly
 @RequestMapping("/api/admin")
 class AdminApi implements ApplicationRunner {
   private final Store s;

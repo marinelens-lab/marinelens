@@ -1,0 +1,25 @@
+{
+  "checks": [
+    "普通用户无法访问模型管理接口",
+    "管理员页面创建模型后自动进入权重登记",
+    "错误权重给出SHA256失败原因",
+    "失败登记不改变当前运行权重",
+    "管理员页面完成真实权重上传、CPU试推理和启用",
+    "可运行与已评测状态独立管理",
+    "登记失败原因和成功记录可追溯",
+    "下架模型从新任务可选项移除",
+    "三份正式RUOD权重及真实评测一致就绪",
+    "异常来源JSON安全拒绝",
+    "异常来源JSON安全拒绝",
+    "手机模型库无页面横向溢出",
+    "窄屏导航及原个人主页入口可用",
+    "管理员页面无未捕获JavaScript错误"
+  ],
+  "passed": 14,
+  "failed": 0,
+  "errors": [],
+  "database": "marinelens_task1_demo",
+  "model_id": "rtdetr-l",
+  "weight_sha256": "2f307ee879608e92fab8053e3bc0c079fb3104de62c201a5902d0e5d1290ee09",
+  "note": "Temporary isolated acceptance accounts; CPU smoke is a functional check, not an accuracy benchmark."
+}
