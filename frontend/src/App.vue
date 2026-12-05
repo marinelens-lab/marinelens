@@ -16,6 +16,7 @@ import BoxEditor from "./components/BoxEditor.vue";
 import AdminPanel from "./components/AdminPanel.vue";
 import ProfilePanel from "./components/ProfilePanel.vue";
 import CommunityPanel from "./components/CommunityPanel.vue";
+import NotificationCenter from "./components/NotificationCenter.vue";
 import ChatLauncher from "./components/ChatLauncher.vue";
 import ChatWindow from "./components/ChatWindow.vue";
 import { chatApi, unreadCount } from "./chatApi";
@@ -105,8 +106,12 @@ const pageNames: Row = {
   rankings: "模型排行榜",
   records: "识别记录",
   community: "社区",
+  notifications: "通知",
 };
 const accountRole = ref<"ADMIN" | "USER">();
+const accountId = ref<string>();
+const notificationUnread = ref(0);
+const communityFocusPost = ref<string>();
 const isAdmin = computed(() => accountRole.value === "ADMIN");
 const canUsePersonalChat = computed(() => accountRole.value === "USER");
 const chatOpen = ref(false);
@@ -155,9 +160,10 @@ const taskType = (s: string) =>
         ? "warning"
         : "info";
 let timer: ReturnType<typeof setInterval>;
-let chatBadgeTimer: ReturnType<typeof setInterval>;
+let badgeTimer: ReturnType<typeof setInterval>;
 let pollBusy = false;
 let badgePollToken: string | null = null;
+let notificationRequest = 0;
 async function run(action: () => Promise<any>) {
   try {
     return await action();
@@ -179,6 +185,7 @@ async function authenticate() {
     localStorage.setItem("marine-user", user.username);
     username.value = user.username;
     accountRole.value = user.role;
+    accountId.value = user.user_id;
     logged.value = true;
     loginForm.value.password = "";
     await initialize();
@@ -188,6 +195,9 @@ async function authenticate() {
 function clearSession() {
   logged.value = false;
   accountRole.value = undefined;
+  accountId.value = undefined;
+  notificationUnread.value = 0;
+  communityFocusPost.value = undefined;
   chatOpen.value = false;
   chatUnread.value = 0;
   supportUnread.value = 0;
@@ -217,9 +227,13 @@ async function initialize() {
   const token = localStorage.getItem("marine-token");
   await Promise.all([
     api("/auth/me").then((account) => {
-      if (token === localStorage.getItem("marine-token")) accountRole.value = account.role;
+      if (token === localStorage.getItem("marine-token")) {
+        accountRole.value = account.role;
+        accountId.value = account.user_id;
+      }
     }),
     run(loadProfile),
+    refreshNotificationBadge(),
     loadSurveys(),
     loadModels(),
     api("/classes").then((v) => (classes.value = v)),
@@ -230,6 +244,27 @@ async function initialize() {
 function openProfile() {
   page.value = "profile";
   if (!profile.value) void run(loadProfile);
+}
+function openWorkspacePage(destination: string) {
+  communityFocusPost.value = undefined;
+  page.value = destination;
+}
+function openCommunityPost(postId: string) {
+  communityFocusPost.value = postId;
+  page.value = "community";
+}
+async function refreshNotificationBadge() {
+  const token = localStorage.getItem("marine-token");
+  if (!logged.value || !token || document.hidden) return;
+  const request = ++notificationRequest;
+  try {
+    const { unread } = await api("/notifications/unread-count");
+    if (request === notificationRequest && token === localStorage.getItem("marine-token")) {
+      notificationUnread.value = unread;
+    }
+  } catch {
+    // Retry on the next badge refresh.
+  }
 }
 async function refreshChatBadges() {
   const token = localStorage.getItem("marine-token");
@@ -637,7 +672,10 @@ onMounted(() => {
   window.addEventListener("resize", resized);
   if (logged.value) run(initialize);
   void refreshChatBadges();
-  chatBadgeTimer = setInterval(refreshChatBadges, 12000);
+  badgeTimer = setInterval(() => {
+    void refreshChatBadges();
+    void refreshNotificationBadge();
+  }, 12000);
   timer = setInterval(async () => {
     if (!logged.value || pollBusy) return;
     pollBusy = true;
@@ -652,7 +690,7 @@ onMounted(() => {
 });
 onUnmounted(() => {
   clearInterval(timer);
-  clearInterval(chatBadgeTimer);
+  clearInterval(badgeTimer);
   chart.value?.dispose();
   avatarRequest++;
   replaceAvatar("");
@@ -730,14 +768,19 @@ onUnmounted(() => {
           type="button"
           :class="{ active: page === key }"
           :aria-current="page === key ? 'page' : undefined"
-          @click="page = String(key)"
+          @click="openWorkspacePage(String(key))"
         >
           <span class="nav-mark" aria-hidden="true">{{
-            { surveys: "◫", models: "◈", rankings: "▥", records: "▤", community: "◎" }[
+            { surveys: "◫", models: "◈", rankings: "▥", records: "▤", community: "◎", notifications: "✉" }[
               key as string
             ]
           }}</span
           >{{ title }}
+          <span
+            v-if="key === 'notifications' && notificationUnread"
+            class="nav-unread"
+            :aria-label="`${notificationUnread} 条未读通知`"
+          >{{ notificationUnread > 99 ? "99+" : notificationUnread }}</span>
         </button>
         <button v-if="isAdmin" type="button" :class="{ active: page === 'admin' }" @click="page = 'admin'">
           <span class="nav-mark" aria-hidden="true">⚙</span>管理后台
@@ -1245,14 +1288,21 @@ onUnmounted(() => {
           @support-unread-change="supportUnread = $event"
           @models-changed="run(loadModels)"
         />
-        <CommunityPanel v-else-if="page === 'community'" />
+        <CommunityPanel v-else-if="page === 'community'" :focus-post="communityFocusPost" />
+        <NotificationCenter
+          v-else-if="page === 'notifications'"
+          @open-post="openCommunityPost"
+          @changed="refreshNotificationBadge"
+        />
         <template v-else-if="page === 'profile'">
           <ProfilePanel
             v-if="profile"
             :profile="profile"
             :avatar-url="avatarUrl"
+            :user-id="accountId"
             @saved="updateProfile"
             @avatar-changed="updateAvatar"
+            @open-post="openCommunityPost"
           />
           <div v-else class="panel">
             <span v-if="profileLoading">正在加载个人资料…</span>

@@ -21,7 +21,7 @@ export async function api(path: string, options: RequestInit = {}) {
     const body = await res
       .json()
       .catch(() => ({ error: `请求失败 (${res.status})` }));
-    if (res.status === 401)
+    if (res.status === 401 && token === localStorage.getItem("marine-token"))
       window.dispatchEvent(new Event("marine-unauthorized"));
     throw new Error(body.error || body.detail || `请求失败 (${res.status})`);
   }

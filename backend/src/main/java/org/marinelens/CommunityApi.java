@@ -16,6 +16,23 @@ import org.springframework.web.multipart.MultipartFile;
 class CommunityApi {
   private static final int PAGE_SIZE = 12;
   private static final Set<String> POST_KINDS = Set.of("moment", "blog");
+  private static final String POST_ROWS = """
+      SELECT p.id,p.author_id,p.kind,p.title,p.body,p.created_at,u.username,
+        COALESCE(NULLIF(up.display_name,''),u.username) AS author_name,
+        up.avatar IS NOT NULL AS has_avatar,p.author_id=? AS mine,
+        f.followed_id IS NOT NULL AS following,l.user_id IS NOT NULL AS liked,
+        (SELECT COUNT(*) FROM community_likes WHERE post_id=p.id) AS like_count,
+        (SELECT COUNT(*) FROM community_comments c JOIN users cu ON cu.id=c.author_id
+          WHERE c.post_id=p.id AND c.deleted=FALSE AND cu.enabled=TRUE) AS comment_count,
+        (SELECT COUNT(*) FROM community_favorites WHERE post_id=p.id) AS favorite_count,
+        (SELECT COUNT(*) FROM community_views WHERE post_id=p.id) AS view_count,
+        EXISTS(SELECT 1 FROM community_favorites WHERE post_id=p.id AND user_id=?) AS favorited
+      FROM community_posts p JOIN users u ON u.id=p.author_id
+      LEFT JOIN user_profiles up ON up.user_id=u.id
+      LEFT JOIN community_follows f ON f.follower_id=? AND f.followed_id=u.id
+      LEFT JOIN community_likes l ON l.user_id=? AND l.post_id=p.id
+      WHERE u.enabled=TRUE
+      """;
   private final Store s;
 
   CommunityApi(Store s) {
@@ -29,7 +46,7 @@ class CommunityApi {
       @RequestParam(defaultValue = "1") int page) {
     require(page >= 1 && ("all".equals(kind) || POST_KINDS.contains(kind)), 400, "无效的社区筛选条件");
     String viewer = uid(request);
-    var args = new ArrayList<Object>(List.of(viewer, viewer, viewer));
+    var args = new ArrayList<Object>(List.of(viewer, viewer, viewer, viewer));
     String scope = switch (feed) {
       case "recommended" -> "";
       case "following" -> " AND f.followed_id IS NOT NULL";
@@ -46,29 +63,22 @@ class CommunityApi {
         : "";
     args.add(PAGE_SIZE + 1);
     args.add((long) (page - 1) * PAGE_SIZE);
-    var rows = s.db.queryForList("""
-        SELECT p.id,p.author_id,p.kind,p.title,p.body,p.created_at,u.username,
-          COALESCE(NULLIF(up.display_name,''),u.username) AS author_name,
-          up.avatar IS NOT NULL AS has_avatar,p.author_id=? AS mine,
-          f.followed_id IS NOT NULL AS following,l.user_id IS NOT NULL AS liked,
-          (SELECT COUNT(*) FROM community_likes WHERE post_id=p.id) AS like_count
-        FROM community_posts p JOIN users u ON u.id=p.author_id
-        LEFT JOIN user_profiles up ON up.user_id=u.id
-        LEFT JOIN community_follows f ON f.follower_id=? AND f.followed_id=u.id
-        LEFT JOIN community_likes l ON l.user_id=? AND l.post_id=p.id
-        WHERE u.enabled=TRUE
-        """ + scope + type + " ORDER BY " + ranking + "p.created_at DESC,p.id DESC LIMIT ? OFFSET ?",
+    var rows = s.db.queryForList(
+        POST_ROWS + scope + type + " ORDER BY " + ranking + "p.created_at DESC,p.id DESC LIMIT ? OFFSET ?",
         args.toArray());
     boolean hasMore = rows.size() > PAGE_SIZE;
     var items = rows.subList(0, Math.min(PAGE_SIZE, rows.size()));
-    addImageIds(items);
-    for (var item : items) {
-      for (String flag : List.of("mine", "following", "liked", "has_avatar")) {
-        Object value = item.get(flag);
-        item.put(flag, Boolean.TRUE.equals(value) || (value instanceof Number n && n.intValue() != 0));
-      }
-    }
+    completePostRows(items);
     return Map.of("items", items, "has_more", hasMore);
+  }
+
+  @GetMapping("/posts/{id}")
+  Map<String, Object> post(HttpServletRequest request, @PathVariable String id) {
+    String viewer = uid(request);
+    var rows = s.db.queryForList(POST_ROWS + " AND p.id=?", viewer, viewer, viewer, viewer, id);
+    require(!rows.isEmpty(), 404, "发布不存在");
+    completePostRows(rows);
+    return rows.get(0);
   }
 
   @PostMapping(value = "/posts", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
@@ -161,19 +171,32 @@ class CommunityApi {
   @PutMapping("/posts/{id}/like")
   Map<String, Object> like(HttpServletRequest request, @PathVariable String id) {
     return s.tx.execute(tx -> {
-      require(!s.db.queryForList("""
-          SELECT p.id FROM community_posts p JOIN users u ON u.id=p.author_id
-          WHERE p.id=? AND u.enabled=TRUE FOR SHARE
-          """, id).isEmpty(), 404, "发布不存在");
-      s.db.update("INSERT IGNORE INTO community_likes(post_id,user_id) VALUES(?,?)", id, uid(request));
+      String author = visiblePostAuthor(s, id, true);
+      int changed = s.db.update(
+          "INSERT IGNORE INTO community_likes(post_id,user_id) VALUES(?,?)", id, uid(request));
+      if (changed == 1) {
+        Notifications.push(s.db, author, uid(request), Notifications.LIKE, id, id, null);
+      }
       return likeStatus(id, true);
     });
   }
 
   @DeleteMapping("/posts/{id}/like")
   Map<String, Object> unlike(HttpServletRequest request, @PathVariable String id) {
-    s.db.update("DELETE FROM community_likes WHERE post_id=? AND user_id=?", id, uid(request));
-    return likeStatus(id, false);
+    return s.tx.execute(tx -> {
+      visiblePostAuthor(s, id, true);
+      s.db.update("DELETE FROM community_likes WHERE post_id=? AND user_id=?", id, uid(request));
+      return likeStatus(id, false);
+    });
+  }
+
+  static String visiblePostAuthor(Store store, String postId, boolean lock) {
+    var authors = store.db.queryForList("""
+        SELECT p.author_id FROM community_posts p JOIN users u ON u.id=p.author_id
+        WHERE p.id=? AND u.enabled=TRUE
+        """ + (lock ? " FOR SHARE" : ""), String.class, postId);
+    require(!authors.isEmpty(), 404, "发布不存在");
+    return authors.get(0);
   }
 
   private Map<String, Object> likeStatus(String postId, boolean liked) {
@@ -181,7 +204,7 @@ class CommunityApi {
     return Map.of("liked", liked, "like_count", count);
   }
 
-  private void addImageIds(List<Map<String, Object>> items) {
+  private void completePostRows(List<Map<String, Object>> items) {
     if (items.isEmpty()) return;
     Object[] postIds = items.stream().map(post -> post.get("id")).toArray();
     String placeholders = String.join(",", Collections.nCopies(postIds.length, "?"));
@@ -190,7 +213,13 @@ class CommunityApi {
         + placeholders + ") ORDER BY post_id,position", postIds)) {
       groups.computeIfAbsent(image.get("post_id"), unused -> new ArrayList<>()).add(image.get("id").toString());
     }
-    for (var post : items) post.put("image_ids", groups.getOrDefault(post.get("id"), List.of()));
+    for (var post : items) {
+      post.put("image_ids", groups.getOrDefault(post.get("id"), List.of()));
+      for (String flag : List.of("mine", "following", "liked", "has_avatar", "favorited")) {
+        Object value = post.get(flag);
+        post.put(flag, Boolean.TRUE.equals(value) || (value instanceof Number n && n.intValue() != 0));
+      }
+    }
   }
 
   private static ResponseEntity<byte[]> png(byte[] bytes) {

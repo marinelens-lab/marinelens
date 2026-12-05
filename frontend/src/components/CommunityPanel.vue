@@ -1,8 +1,11 @@
 <script setup lang="ts">
-import { onUnmounted, reactive, ref, watch } from "vue";
+import { computed, nextTick, onUnmounted, reactive, ref, watch } from "vue";
 import { ElMessage, ElMessageBox } from "element-plus";
 import { api, notify } from "../api";
 import ProtectedImage from "./ProtectedImage.vue";
+import CommentSection from "./CommentSection.vue";
+
+const props = defineProps<{ focusPost?: string }>();
 
 type Kind = "moment" | "blog";
 type Feed = "recommended" | "following" | "mine";
@@ -19,6 +22,10 @@ type Post = {
   following: boolean;
   liked: boolean;
   like_count: number;
+  comment_count: number;
+  favorite_count: number;
+  view_count: number;
+  favorited: boolean;
   image_ids: string[];
 };
 
@@ -31,6 +38,10 @@ const hasMore = ref(false);
 const loading = ref(false);
 const feedFailed = ref(false);
 const pending = reactive(new Set<string>());
+const openComments = reactive(new Set<string>());
+const focusedPost = ref<Post | null>(null);
+const focusLoading = ref(false);
+const focusError = ref("");
 const composer = ref(false);
 const publishing = ref(false);
 const draft = ref<{ kind: Kind; title: string; body: string }>({ kind: "moment", title: "", body: "" });
@@ -38,6 +49,12 @@ const pictures = ref<{ file: File; preview: string }[]>([]);
 const blog = ref<Post | null>(null);
 const previewImage = ref("");
 let generation = 0;
+let focusGeneration = 0;
+
+const displayedPosts = computed(() => {
+  const focused = focusedPost.value;
+  return focused ? [focused, ...posts.value.filter((post) => post.id !== focused.id)] : posts.value;
+});
 
 const feedOptions = [
   { label: "推荐", value: "recommended" },
@@ -63,8 +80,10 @@ async function loadPosts(next = 1) {
     const query = new URLSearchParams({ feed: feed.value, kind: kind.value, page: String(next) });
     const result: { items: Post[]; has_more: boolean } = await api(`/community/posts?${query}`);
     if (request !== generation) return;
+    const focused = focusedPost.value;
+    const received = result.items.map((post) => focused && post.id === focused.id ? focused : post);
     const seen = new Set(posts.value.map((post) => post.id));
-    posts.value = next === 1 ? result.items : [...posts.value, ...result.items.filter((post) => !seen.has(post.id))];
+    posts.value = next === 1 ? received : [...posts.value, ...received.filter((post) => !seen.has(post.id))];
     page.value = next;
     hasMore.value = result.has_more;
   } catch (error) {
@@ -86,6 +105,7 @@ async function loadFollows() {
 }
 
 watch([feed, kind], () => {
+  clearFocus();
   posts.value = [];
   hasMore.value = false;
   void loadPosts();
@@ -97,7 +117,7 @@ async function changeFollow(id: string, following: boolean) {
   pending.add(id);
   try {
     await api(`/community/follows/${id}`, { method: following ? "PUT" : "DELETE" });
-    for (const post of posts.value) {
+    for (const post of displayedPosts.value) {
       if (post.author_id === id) post.following = following;
     }
     if (feed.value === "following") await Promise.all([loadFollows(), loadPosts()]);
@@ -123,6 +143,80 @@ async function toggleLike(post: Post) {
   }
 }
 
+async function toggleFavorite(post: Post) {
+  if (pending.has(post.id)) return;
+  pending.add(post.id);
+  try {
+    const result = await api(`/community/posts/${post.id}/favorite`, {
+      method: post.favorited ? "DELETE" : "PUT",
+    });
+    post.favorited = result.favorited;
+    post.favorite_count = result.favorite_count;
+  } catch (error) {
+    notify(error);
+  } finally {
+    pending.delete(post.id);
+  }
+}
+
+function toggleComments(post: Post) {
+  if (openComments.has(post.id)) {
+    openComments.delete(post.id);
+    return;
+  }
+  openComments.add(post.id);
+  void recordView(post);
+}
+
+function openBlog(post: Post) {
+  blog.value = post;
+  void recordView(post);
+}
+
+async function recordView(post: Post) {
+  try {
+    const result = await api(`/community/posts/${post.id}/view`, { method: "POST" });
+    post.view_count = result.views;
+  } catch {
+    /* 阅读量失败不影响评论 */
+  }
+}
+
+function clearFocus() {
+  focusGeneration++;
+  if (focusedPost.value) openComments.delete(focusedPost.value.id);
+  focusedPost.value = null;
+  focusLoading.value = false;
+  focusError.value = "";
+}
+
+async function focusOn(id?: string) {
+  clearFocus();
+  if (!id) return;
+  const request = focusGeneration;
+  focusLoading.value = true;
+  try {
+    const post: Post = await api(`/community/posts/${encodeURIComponent(id)}`);
+    if (request !== focusGeneration) return;
+    focusedPost.value = post;
+    posts.value = posts.value.map((item) => item.id === post.id ? post : item);
+    openComments.add(post.id);
+    void recordView(post);
+    await nextTick();
+    if (request === focusGeneration) {
+      document.getElementById(`post-${post.id}`)?.scrollIntoView({ behavior: "smooth", block: "center" });
+    }
+  } catch (error) {
+    if (request === focusGeneration) {
+      focusError.value = error instanceof Error ? error.message : "请稍后重试。";
+    }
+  } finally {
+    if (request === focusGeneration) focusLoading.value = false;
+  }
+}
+
+watch(() => props.focusPost, focusOn, { immediate: true });
+
 async function deletePost(post: Post) {
   try {
     await ElMessageBox.confirm("删除后，其他用户将无法查看这条内容。", "删除发布", {
@@ -134,6 +228,8 @@ async function deletePost(post: Post) {
   pending.add(post.id);
   try {
     await api(`/community/posts/${post.id}`, { method: "DELETE" });
+    if (focusedPost.value?.id === post.id) clearFocus();
+    openComments.delete(post.id);
     await loadPosts();
     ElMessage.success("发布已删除");
   } catch (error) {
@@ -194,7 +290,7 @@ const imagePath = (id: string) => `/community/images/${id}`;
 const initial = (name: string) => Array.from(name)[0]?.toUpperCase() || "?";
 const shortBlog = (post: Post) => post.kind === "blog" && post.body.length > 220;
 
-onUnmounted(() => { generation++; clearPictures(); });
+onUnmounted(() => { generation++; focusGeneration++; clearPictures(); });
 </script>
 
 <template>
@@ -215,8 +311,10 @@ onUnmounted(() => { generation++; clearPictures(); });
         </el-tag>
       </div>
     </div>
-    <div class="community-results" v-loading="loading && !posts.length">
-      <article v-for="post in posts" :key="post.id" class="panel post-card">
+    <div class="community-results" v-loading="loading && !displayedPosts.length">
+      <p v-if="focusLoading" class="panel muted" role="status">正在打开指定发布…</p>
+      <p v-else-if="focusError" class="panel muted" role="status">无法打开指定发布。{{ focusError }}</p>
+      <article v-for="post in displayedPosts" :id="`post-${post.id}`" :key="post.id" class="panel post-card">
         <header class="post-header">
           <span class="avatar post-avatar" aria-hidden="true">
             <ProtectedImage v-if="post.has_avatar" :path="`/community/authors/${post.author_id}/avatar`" alt="">
@@ -235,7 +333,7 @@ onUnmounted(() => { generation++; clearPictures(); });
         </header>
         <h2 v-if="post.title">{{ post.title }}</h2>
         <p v-if="post.body" class="post-body">{{ shortBlog(post) ? post.body.slice(0, 220) + '…' : post.body }}</p>
-        <el-button v-if="shortBlog(post)" link type="primary" @click="blog = post">阅读全文</el-button>
+        <el-button v-if="shortBlog(post)" link type="primary" @click="openBlog(post)">阅读全文</el-button>
         <div v-if="post.image_ids.length" class="post-images" :class="{ single: post.image_ids.length === 1 }">
           <button v-for="(id, index) in post.image_ids" :key="id" type="button"
             :aria-label="`查看配图 ${index + 1}`" @click="previewImage = id">
@@ -247,11 +345,22 @@ onUnmounted(() => { generation++; clearPictures(); });
             :aria-pressed="post.liked" @click="toggleLike(post)">
             {{ post.liked ? '已点赞' : '点赞' }}{{ post.like_count ? ` ${post.like_count}` : '' }}
           </el-button>
+          <el-button link :type="post.favorited ? 'warning' : 'default'" :disabled="pending.has(post.id)"
+            :aria-pressed="post.favorited" @click="toggleFavorite(post)">
+            {{ post.favorited ? '已收藏' : '收藏' }}{{ post.favorite_count ? ` ${post.favorite_count}` : '' }}
+          </el-button>
+          <el-button link :type="openComments.has(post.id) ? 'primary' : 'default'"
+            :aria-expanded="openComments.has(post.id)" @click="toggleComments(post)">
+            评论{{ post.comment_count ? ` ${post.comment_count}` : '' }}
+          </el-button>
+          <span class="muted small post-views">{{ post.view_count || 0 }} 阅读</span>
           <el-button v-if="post.mine" link type="danger" :disabled="pending.has(post.id)" @click="deletePost(post)">删除</el-button>
         </footer>
+        <CommentSection v-if="openComments.has(post.id)" :post-id="post.id"
+          @count-change="post.comment_count = $event" />
       </article>
       <div v-if="feedFailed" class="panel muted">加载失败。<el-button link type="primary" @click="loadPosts()">重新加载</el-button></div>
-      <div v-else-if="!loading && !posts.length" class="panel muted empty-feed">{{ emptyMessage[feed] }}</div>
+      <div v-else-if="!loading && !focusLoading && !displayedPosts.length" class="panel muted empty-feed">{{ emptyMessage[feed] }}</div>
       <el-button v-if="hasMore && !feedFailed" class="load-more" :loading="loading" @click="loadPosts(page + 1)">加载更多</el-button>
     </div>
   </section>
@@ -328,7 +437,8 @@ onUnmounted(() => { generation++; clearPictures(); });
 .post-images img, .draft-pictures img { display: block; width: 100%; height: 100%; object-fit: cover; }
 .blog-images { display: grid; gap: 12px; }
 .blog-images img, .image-preview img { display: block; width: 100%; max-height: 65vh; object-fit: contain; }
-.post-actions { padding-top: 5px; }
+.post-actions { flex-wrap: wrap; padding-top: 5px; }
+.post-views { margin-left: auto; }
 .empty-feed { text-align: center; }
 .load-more { justify-self: center; }
 .draft-pictures { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin-bottom: 12px; }

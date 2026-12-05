@@ -56,3 +56,26 @@
 同一评测 ID 同样内容重导返回 idempotent=true；同一 ID 不同内容返回 409。已登记数据/协议/权重版本内容冲突亦拒绝。新导入更新该比较队列当前所选评测，生成新榜单快照。导入仅登记指标，不意味着 GPU 服务已经加载权重；`can_infer` 还要求算法服务报告相同 model/version/SHA256 已就绪。
 
 独立权重登记的 metadata 包含 classes 与正式 training 元数据（purpose=formal、数据版本、模型ID、配置）；仅测试环境允许明确 fixture。未经评测的权重不产生指标。register_weight.py 支持 --evaluation 或 --training-metadata 两种登记流程，具体命令见GPU交接。
+
+## 社区互动
+
+社区互动随 V6 迁移启用。V5 保留 ML Chat 的数据表。
+
+| 方法 | 路径 | 主要字段与行为 |
+|---|---|---|
+| GET | /community/posts/{id} | 返回指定发布及其点赞、收藏、评论和阅读状态，字段与列表中的条目一致 |
+| GET | /community/posts/{id}/comments | 返回 items 和 total。一级评论含 replies，删除的评论正文置空 |
+| POST | /community/posts/{id}/comments | body 长度为 1–1000 字，可选 parent_id。多级回复显示在一级评论下，通知发送给实际被回复的人 |
+| DELETE | /community/comments/{id} | 作者可软删除自己的评论，保留回复和楼层 |
+| PUT/DELETE | /community/comments/{id}/like | 返回 liked 和 like_count |
+| PUT/DELETE | /community/posts/{id}/favorite | 返回 favorited 和 favorite_count |
+| POST | /community/posts/{id}/view | 返回 views。同一账号对同一发布只计一次，作者本人的阅读不计入 |
+| GET | /community/me/favorites | 返回本人的收藏列表，支持 page，返回 items 和 has_more |
+| GET | /community/me/liked | 返回本人点赞过的发布，支持 page，返回 items 和 has_more |
+| GET | /community/users/{id}/stats | 返回关注、粉丝、发布和阅读数，对应 following、followers、posts 和 views |
+| GET | /notifications | 支持 type=all/like/reply/mention 和 page。按类型和目标合并后分页，返回 items 和 has_more |
+| GET | /notifications/unread-count | 返回未读互动数 unread |
+| PUT | /notifications/read | 将 ids 中最多 200 条本人通知标记为已读，返回 updated 和 unread |
+| PUT | /notifications/read-all | 标记本人的全部通知为已读，返回 updated 和 unread |
+
+同一人对同一目标重复点赞只产生一条通知。每条评论和回复可各自生成通知。同组通知返回 group_size、group_ids 和 group_actors，组中各条均已读时整组显示为已读。

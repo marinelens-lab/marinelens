@@ -84,6 +84,7 @@ class ChatAi {
       case "rankings" -> "模型排行榜";
       case "records" -> "识别记录";
       case "community" -> "社区";
+      case "notifications" -> "互动通知";
       case "profile" -> "个人主页";
       case "admin" -> administrator ? "管理后台" : "未知";
       default -> "未知";

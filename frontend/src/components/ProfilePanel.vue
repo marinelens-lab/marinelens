@@ -1,15 +1,48 @@
 <script setup lang="ts">
-import { computed, ref } from "vue";
+import { computed, onBeforeUnmount, ref, watch } from "vue";
 import { ElMessage } from "element-plus";
 import { api, notify, type Profile, type ProfileDetails } from "../api";
+import ProfilePostList from "./ProfilePostList.vue";
 
-const props = defineProps<{ profile: Profile; avatarUrl: string }>();
-const emit = defineEmits<{ saved: [Profile]; "avatar-changed": [boolean] }>();
+const props = defineProps<{ profile: Profile; avatarUrl: string; userId?: string }>();
+const emit = defineEmits<{
+  saved: [Profile];
+  "avatar-changed": [boolean];
+  "open-post": [postId: string];
+}>();
 const avatarInput = ref<HTMLInputElement>();
 const saving = ref(false);
 const avatarBusy = ref(false);
+const activeTab = ref("details");
 const shownName = computed(() => props.profile.display_name || props.profile.username);
 const avatarInitial = computed(() => Array.from(shownName.value)[0]?.toUpperCase() || "?");
+
+type CommunityStats = { following: number; followers: number; posts: number; views: number };
+const stats = ref<CommunityStats | null>(null);
+const statsError = ref(false);
+let statsRequest: AbortController | undefined;
+
+async function loadStats() {
+  statsRequest?.abort();
+  stats.value = null;
+  statsError.value = false;
+  if (!props.userId) return;
+  const request = new AbortController();
+  statsRequest = request;
+  try {
+    const result: CommunityStats = await api(
+      `/community/users/${encodeURIComponent(props.userId)}/stats`,
+      { signal: request.signal },
+    );
+    if (!request.signal.aborted) stats.value = result;
+  } catch {
+    if (!request.signal.aborted) statsError.value = true;
+  } finally {
+    if (statsRequest === request) statsRequest = undefined;
+  }
+}
+watch(() => props.userId, loadStats, { immediate: true });
+onBeforeUnmount(() => statsRequest?.abort());
 
 function editableDetails(profile: Profile): ProfileDetails {
   const { display_name, signature, bio, phone, wechat, qq } = profile;
@@ -87,43 +120,71 @@ async function changeAvatar(options: RequestInit, message: string) {
             @click="changeAvatar({ method: 'DELETE' }, '头像已移除')">移除头像</el-button>
         </div>
         <p class="muted small upload-formats">JPEG / PNG · 5 MB 以内</p>
+        <dl v-if="stats" class="profile-stats" aria-label="社区统计">
+          <div><dt>关注</dt><dd>{{ stats.following }}</dd></div>
+          <div><dt>粉丝</dt><dd>{{ stats.followers }}</dd></div>
+          <div><dt>发布</dt><dd>{{ stats.posts }}</dd></div>
+          <div><dt>阅读</dt><dd>{{ stats.views }}</dd></div>
+        </dl>
+        <div v-else-if="statsError" class="profile-stats-status">
+          <span class="muted small" role="status">统计加载失败</span>
+          <el-button link type="primary" @click="loadStats">重试</el-button>
+        </div>
+        <p v-else-if="userId" class="muted small profile-stats-status" role="status">正在加载社区统计…</p>
         <div v-if="profile.bio" class="profile-intro">
           <h3>个人介绍</h3>
           <p>{{ profile.bio }}</p>
         </div>
       </aside>
 
-      <div class="panel profile-form">
-        <h2>编辑资料</h2>
-        <el-form label-position="top" :disabled="saving" @submit.prevent="save">
-          <el-form-item label="昵称">
-            <el-input v-model="form.display_name" aria-label="昵称" maxlength="60"
-              :placeholder="profile.username" autocomplete="nickname" />
-          </el-form-item>
-          <el-form-item label="个性签名">
-            <el-input v-model="form.signature" aria-label="个性签名" maxlength="160" show-word-limit />
-          </el-form-item>
-          <el-form-item label="个人介绍">
-            <el-input v-model="form.bio" aria-label="个人介绍" type="textarea" :rows="4"
-              maxlength="1000" show-word-limit />
-          </el-form-item>
-          <div class="profile-contact-heading">
-            <h3>联系方式</h3>
-            <span class="muted small">仅自己可见</span>
-          </div>
-          <div class="contact-fields">
-            <el-form-item label="手机号">
-              <el-input v-model="form.phone" type="tel" aria-label="手机号" maxlength="32" autocomplete="tel" />
-            </el-form-item>
-            <el-form-item label="微信号">
-              <el-input v-model="form.wechat" aria-label="微信号" maxlength="40" />
-            </el-form-item>
-            <el-form-item label="QQ 号">
-              <el-input v-model="form.qq" aria-label="QQ 号" inputmode="numeric" maxlength="20" />
-            </el-form-item>
-          </div>
-          <el-button type="primary" native-type="submit" :loading="saving">保存资料</el-button>
-        </el-form>
+      <div class="panel">
+        <el-tabs v-model="activeTab">
+          <el-tab-pane label="编辑资料" name="details">
+            <el-form label-position="top" :disabled="saving" @submit.prevent="save">
+              <el-form-item label="昵称">
+                <el-input v-model="form.display_name" aria-label="昵称" maxlength="60"
+                  :placeholder="profile.username" autocomplete="nickname" />
+              </el-form-item>
+              <el-form-item label="个性签名">
+                <el-input v-model="form.signature" aria-label="个性签名" maxlength="160" show-word-limit />
+              </el-form-item>
+              <el-form-item label="个人介绍">
+                <el-input v-model="form.bio" aria-label="个人介绍" type="textarea" :rows="4"
+                  maxlength="1000" show-word-limit />
+              </el-form-item>
+              <div class="profile-contact-heading">
+                <h3>联系方式</h3>
+                <span class="muted small">仅自己可见</span>
+              </div>
+              <div class="contact-fields">
+                <el-form-item label="手机号">
+                  <el-input v-model="form.phone" type="tel" aria-label="手机号" maxlength="32" autocomplete="tel" />
+                </el-form-item>
+                <el-form-item label="微信号">
+                  <el-input v-model="form.wechat" aria-label="微信号" maxlength="40" />
+                </el-form-item>
+                <el-form-item label="QQ 号">
+                  <el-input v-model="form.qq" aria-label="QQ 号" inputmode="numeric" maxlength="20" />
+                </el-form-item>
+              </div>
+              <el-button type="primary" native-type="submit" :loading="saving">保存资料</el-button>
+            </el-form>
+          </el-tab-pane>
+          <el-tab-pane label="我的收藏" name="favorites">
+            <ProfilePostList
+              v-if="activeTab === 'favorites'"
+              kind="favorites"
+              @open-post="emit('open-post', $event)"
+            />
+          </el-tab-pane>
+          <el-tab-pane label="我的点赞" name="liked">
+            <ProfilePostList
+              v-if="activeTab === 'liked'"
+              kind="liked"
+              @open-post="emit('open-post', $event)"
+            />
+          </el-tab-pane>
+        </el-tabs>
       </div>
     </div>
   </section>
@@ -151,8 +212,7 @@ async function changeAvatar(options: RequestInit, message: string) {
   font-size: 36px;
   font-weight: 650;
 }
-.profile-identity h2,
-.profile-form h2 {
+.profile-identity h2 {
   margin: 0 0 12px;
   overflow-wrap: anywhere;
 }
@@ -181,6 +241,30 @@ async function changeAvatar(options: RequestInit, message: string) {
 }
 .upload-formats {
   margin: 10px 0 0;
+}
+.profile-stats {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+  margin: 18px 0 0;
+}
+.profile-stats div {
+  display: flex;
+  flex-direction: column-reverse;
+  gap: 4px;
+}
+.profile-stats dt {
+  color: #61727a;
+  font-size: 12px;
+}
+.profile-stats dd {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 650;
+  overflow-wrap: anywhere;
+}
+.profile-stats-status {
+  margin: 14px 0 0;
 }
 .profile-intro,
 .profile-contact-heading {
