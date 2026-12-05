@@ -16,7 +16,9 @@ import BoxEditor from "./components/BoxEditor.vue";
 import AdminPanel from "./components/AdminPanel.vue";
 import ProfilePanel from "./components/ProfilePanel.vue";
 import CommunityPanel from "./components/CommunityPanel.vue";
-import AdminContactLauncher from "./components/AdminContactLauncher.vue";
+import ChatLauncher from "./components/ChatLauncher.vue";
+import ChatWindow from "./components/ChatWindow.vue";
+import { chatApi, unreadCount } from "./chatApi";
 
 const logged = ref(!!localStorage.getItem("marine-token")),
   username = ref(localStorage.getItem("marine-user") || "");
@@ -104,8 +106,12 @@ const pageNames: Row = {
   records: "识别记录",
   community: "社区",
 };
-const isAdmin = ref(false);
-const contactSettingsRequest = ref(0);
+const accountRole = ref<"ADMIN" | "USER">();
+const isAdmin = computed(() => accountRole.value === "ADMIN");
+const canUsePersonalChat = computed(() => accountRole.value === "USER");
+const chatOpen = ref(false);
+const chatUnread = ref(0);
+const supportUnread = ref(0);
 const survey = computed(() =>
   surveys.value.find((s) => s.id === selectedSurvey.value),
 );
@@ -149,7 +155,9 @@ const taskType = (s: string) =>
         ? "warning"
         : "info";
 let timer: ReturnType<typeof setInterval>;
+let chatBadgeTimer: ReturnType<typeof setInterval>;
 let pollBusy = false;
+let badgePollToken: string | null = null;
 async function run(action: () => Promise<any>) {
   try {
     return await action();
@@ -170,7 +178,7 @@ async function authenticate() {
     localStorage.setItem("marine-token", user.token);
     localStorage.setItem("marine-user", user.username);
     username.value = user.username;
-    isAdmin.value = user.role === "ADMIN";
+    accountRole.value = user.role;
     logged.value = true;
     loginForm.value.password = "";
     await initialize();
@@ -179,8 +187,10 @@ async function authenticate() {
 }
 function clearSession() {
   logged.value = false;
-  isAdmin.value = false;
-  contactSettingsRequest.value = 0;
+  accountRole.value = undefined;
+  chatOpen.value = false;
+  chatUnread.value = 0;
+  supportUnread.value = 0;
   page.value = "surveys";
   profile.value = null;
   profileLoading.value = false;
@@ -204,8 +214,11 @@ async function logout() {
   });
 }
 async function initialize() {
+  const token = localStorage.getItem("marine-token");
   await Promise.all([
-    api("/auth/me").then((account) => (isAdmin.value = account.role === "ADMIN")),
+    api("/auth/me").then((account) => {
+      if (token === localStorage.getItem("marine-token")) accountRole.value = account.role;
+    }),
     run(loadProfile),
     loadSurveys(),
     loadModels(),
@@ -218,9 +231,23 @@ function openProfile() {
   page.value = "profile";
   if (!profile.value) void run(loadProfile);
 }
-function openContactSettings() {
-  page.value = "admin";
-  contactSettingsRequest.value++;
+async function refreshChatBadges() {
+  const token = localStorage.getItem("marine-token");
+  if (!logged.value || !token || document.hidden || badgePollToken === token) return;
+  if (!isAdmin.value && (!canUsePersonalChat.value || chatOpen.value)) return;
+  const mode = isAdmin.value ? "support" : "chat";
+  badgePollToken = token;
+  try {
+    const overview = await chatApi.overview(mode);
+    if (token !== localStorage.getItem("marine-token")) return;
+    if (mode === "chat" && canUsePersonalChat.value && !chatOpen.value)
+      chatUnread.value = unreadCount(overview);
+    if (mode === "support" && isAdmin.value) supportUnread.value = unreadCount(overview);
+  } catch {
+    // The next poll can retry a failed unread count request.
+  } finally {
+    if (badgePollToken === token) badgePollToken = null;
+  }
 }
 async function loadProfile() {
   if (profileLoading.value) return;
@@ -593,6 +620,7 @@ watch(selectedSurvey, () =>
   }),
 );
 watch([statScope, includeDiver], () => run(loadStats));
+watch([logged, accountRole, chatOpen], refreshChatBadges);
 watch(page, async (p) => {
   if (p === "surveys") {
     await nextTick();
@@ -608,6 +636,8 @@ onMounted(() => {
   window.addEventListener("marine-unauthorized", clearSession);
   window.addEventListener("resize", resized);
   if (logged.value) run(initialize);
+  void refreshChatBadges();
+  chatBadgeTimer = setInterval(refreshChatBadges, 12000);
   timer = setInterval(async () => {
     if (!logged.value || pollBusy) return;
     pollBusy = true;
@@ -622,6 +652,7 @@ onMounted(() => {
 });
 onUnmounted(() => {
   clearInterval(timer);
+  clearInterval(chatBadgeTimer);
   chart.value?.dispose();
   avatarRequest++;
   replaceAvatar("");
@@ -696,18 +727,23 @@ onUnmounted(() => {
         <button
           v-for="(title, key) in pageNames"
           :key="key"
+          type="button"
           :class="{ active: page === key }"
+          :aria-current="page === key ? 'page' : undefined"
           @click="page = String(key)"
         >
-          <span class="nav-mark">{{
+          <span class="nav-mark" aria-hidden="true">{{
             { surveys: "◫", models: "◈", rankings: "▥", records: "▤", community: "◎" }[
               key as string
             ]
           }}</span
           >{{ title }}
         </button>
-        <button v-if="isAdmin" :class="{ active: page === 'admin' }" @click="contactSettingsRequest = 0; page = 'admin'">
+        <button v-if="isAdmin" type="button" :class="{ active: page === 'admin' }" @click="page = 'admin'">
           <span class="nav-mark" aria-hidden="true">⚙</span>管理后台
+          <span v-if="supportUnread" class="nav-unread" :aria-label="`${supportUnread} 条未读`">
+            {{ supportUnread > 99 ? "99+" : supportUnread }}
+          </span>
         </button>
       </nav>
       <div class="sidebar-foot">
@@ -1203,7 +1239,12 @@ onUnmounted(() => {
             </div></template
           >
         </section>
-        <AdminPanel v-else-if="page === 'admin' && isAdmin" :contact-request="contactSettingsRequest" @models-changed="run(loadModels)" />
+        <AdminPanel
+          v-else-if="page === 'admin' && isAdmin"
+          :support-unread="supportUnread"
+          @support-unread-change="supportUnread = $event"
+          @models-changed="run(loadModels)"
+        />
         <CommunityPanel v-else-if="page === 'community'" />
         <template v-else-if="page === 'profile'">
           <ProfilePanel
@@ -1375,7 +1416,16 @@ onUnmounted(() => {
         </footer>
       </div>
     </div>
-    <AdminContactLauncher :is-admin="isAdmin" @open-settings="openContactSettings" />
+    <template v-if="canUsePersonalChat">
+      <ChatLauncher v-show="!chatOpen" :unread="chatUnread" @open="chatOpen = true" />
+      <ChatWindow
+        :open="chatOpen"
+        :page="page"
+        initial-contact="admin"
+        @close="chatOpen = false"
+        @unread-change="chatUnread = $event"
+      />
+    </template>
     <el-dialog
       v-model="surveyDialog"
       :title="editingSurvey ? '编辑调查' : '新建调查'"

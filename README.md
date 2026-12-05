@@ -34,6 +34,7 @@
 - **人工复核**：修改类别、移动或调整框、删除误检、补充漏检；保存草稿或确认复核，保留原始预测与复核历史。
 - **查询、统计与导出**：按调查、模型、类别、时间和状态筛选；分别统计原始预测与复核结果，导出 CSV、标注图片和可追溯的 ZIP 文件。
 - **模型库与排名**：管理模型、权重版本、就绪状态和评测来源；支持单指标排名及用户自选指标、权重的综合排名。
+- **ML Chat**：搜索用户、处理好友申请、私聊与查看历史消息。普通用户可联系管理员和 AI 助手。
 
 ## 技术栈与目录
 
@@ -88,9 +89,25 @@ bash scripts/start_local.sh
 
 ### 管理后台
 
-首次创建管理员时，在后端启动环境中设置 `MARINELENS_ADMIN_USERNAME` 和 `MARINELENS_ADMIN_PASSWORD`，使用尚未注册的用户名。管理员登录后可在「管理后台」查看账号、停用或启用普通用户、重置密码，以及新增、编辑、下架和恢复模型。下架模型会移出模型库和新任务选项，历史任务和评测仍可查看。
+首次创建管理员时，在后端启动环境中设置 `MARINELENS_ADMIN_USERNAME` 和 `MARINELENS_ADMIN_PASSWORD`，使用尚未注册的用户名。管理员登录后可在「管理后台」管理账号、编辑公开联系方式、回复用户在 ML Chat 发来的消息，以及新增、编辑、下架和恢复模型。下架模型会移出模型库和新任务选项，历史任务和评测仍可查看。
 
 新增模型支持 YOLO 和 RT-DETR 适配器。登记该模型对应的 RUOD 十类权重时，向 `scripts/register_weight.py` 传入同一模型编号和 `--adapter YOLO` 或 `--adapter RTDETR`，再按原流程导入权重元数据。[权重接入流程](docs/GPU服务器交接.md)
+
+### ML Chat 与 AI 助手
+
+普通用户点击右下角气泡打开 ML Chat 浮动窗口。拖动标题栏可移动窗口，拉动边缘或四角可调整大小，也可以用标题栏的按钮最大化和还原。管理员在「管理后台 → 用户会话」查看和回复消息。
+
+在仓库根目录的 `.env` 中填写以下设置，然后重启后端。`.env` 已由 Git 忽略。
+
+```dotenv
+ML_CHAT_AI_API_KEY=
+ML_CHAT_AI_BASE_URL=https://api.deepseek.com
+ML_CHAT_AI_MODEL=deepseek-chat
+```
+
+把 API 密钥粘贴到根目录 `.env` 的 `ML_CHAT_AI_API_KEY=` 后面。默认使用 DeepSeek，也可配置其他兼容 OpenAI Chat Completions 的服务。填写服务商的基础地址，后端会自动追加 `/chat/completions`。AI 助手会将该会话所需的近期消息发送给配置的服务商以生成回复。
+
+助手会参考项目随附的操作手册及当前页面，说明功能入口、操作步骤和排查方式。菜单、按钮或流程变更时，可同步更新[助手操作手册](backend/src/main/resources/ml-chat-guide.md)并重新构建后端。
 
 ## 测试与验收
 

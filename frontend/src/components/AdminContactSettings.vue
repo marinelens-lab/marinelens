@@ -3,7 +3,12 @@ import { onMounted, ref } from "vue";
 import { ElMessage } from "element-plus";
 import { api, notify, type ContactDetails } from "../api";
 
-const details = ref<ContactDetails>({ phone: "", wechat: "", qq: "", note: "" });
+const details = ref<ContactDetails>({
+  phone: "",
+  wechat: "",
+  qq: "",
+  note: "",
+});
 const loading = ref(true);
 const ready = ref(false);
 
@@ -39,30 +44,80 @@ onMounted(load);
 </script>
 
 <template>
-  <div class="contact-settings" v-loading="loading">
-    <p class="muted">这里填写的联系方式会显示在已登录用户的管理员联系卡上。清空三个联系方式可隐藏联系卡。</p>
-    <el-form v-if="ready" label-position="top" :disabled="loading" @submit.prevent="save">
-      <el-form-item label="公开手机号">
-        <el-input v-model="details.phone" type="tel" aria-label="公开手机号" maxlength="32" />
-      </el-form-item>
-      <el-form-item label="公开微信号">
-        <el-input v-model="details.wechat" aria-label="公开微信号" maxlength="40" />
-      </el-form-item>
-      <el-form-item label="公开 QQ 号">
-        <el-input v-model="details.qq" aria-label="公开 QQ 号" inputmode="numeric" maxlength="20" />
-      </el-form-item>
+  <section
+    class="panel contact-settings"
+    v-loading="loading"
+    aria-labelledby="admin-contact-heading"
+  >
+    <h2 id="admin-contact-heading">公开联系方式</h2>
+    <p class="muted">
+      用户可以在 ML Chat
+      的「管理员」会话中查看这些信息。清空下方三个号码即可隐藏公开联系信息。
+    </p>
+    <el-form
+      v-if="ready"
+      label-position="top"
+      :disabled="loading"
+      @submit.prevent="save"
+    >
+      <div class="contact-fields">
+        <el-form-item label="手机号">
+          <el-input
+            v-model="details.phone"
+            type="tel"
+            aria-label="公开手机号"
+            maxlength="32"
+          />
+        </el-form-item>
+        <el-form-item label="微信号">
+          <el-input
+            v-model="details.wechat"
+            aria-label="公开微信号"
+            maxlength="40"
+          />
+        </el-form-item>
+        <el-form-item label="QQ 号">
+          <el-input
+            v-model="details.qq"
+            aria-label="公开 QQ 号"
+            inputmode="numeric"
+            maxlength="20"
+          />
+        </el-form-item>
+      </div>
       <el-form-item label="联系说明">
-        <el-input v-model="details.note" aria-label="联系说明" type="textarea" maxlength="200" />
+        <el-input
+          v-model="details.note"
+          aria-label="联系说明"
+          type="textarea"
+          :rows="3"
+          maxlength="200"
+          show-word-limit
+        />
       </el-form-item>
-      <el-button type="primary" native-type="submit" :loading="loading">保存公开联系方式</el-button>
+      <el-button type="primary" native-type="submit" :loading="loading"
+        >保存公开联系方式</el-button
+      >
     </el-form>
     <el-button v-else-if="!loading" @click="load">重新加载</el-button>
-  </div>
+  </section>
 </template>
 
 <style scoped>
 .contact-settings {
-  max-width: 560px;
-  min-height: 100px;
+  min-height: 140px;
+}
+.contact-settings .el-form {
+  max-width: 820px;
+}
+.contact-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(195px, 100%), 1fr));
+  column-gap: 16px;
+}
+@media (max-width: 620px) {
+  .contact-settings {
+    padding: 16px;
+  }
 }
 </style>

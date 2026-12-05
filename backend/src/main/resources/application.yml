@@ -21,6 +21,10 @@ app:
   import-token: ${IMPORT_TOKEN:local-import-only}
   admin-username: ${MARINELENS_ADMIN_USERNAME:}
   admin-password: ${MARINELENS_ADMIN_PASSWORD:}
+  chat-ai:
+    api-key: ${ML_CHAT_AI_API_KEY:}
+    base-url: ${ML_CHAT_AI_BASE_URL:https://api.deepseek.com}
+    model: ${ML_CHAT_AI_MODEL:deepseek-chat}
   test-mode: ${TEST_MODE:false}
   queue-enabled: ${QUEUE_ENABLED:true}
   task-timeout-seconds: ${TASK_TIMEOUT_SECONDS:180}

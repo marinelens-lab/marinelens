@@ -217,6 +217,18 @@ small {
   font-size: 22px;
   line-height: 1;
 }
+.nav-unread {
+  margin-left: auto;
+  min-width: 20px;
+  padding: 2px 5px;
+  border-radius: 999px;
+  background: #78e1cd;
+  color: #123941;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1.25;
+  text-align: center;
+}
 .sidebar-foot {
   margin-top: auto;
 }
