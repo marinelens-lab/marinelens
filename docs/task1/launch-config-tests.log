@@ -1,0 +1,9 @@
+test_direct_dev_preserves_dotenv_configuration (__main__.LaunchConfigurationTest.test_direct_dev_preserves_dotenv_configuration) ... ok
+test_direct_dev_preserves_fixture_mode_defaults (__main__.LaunchConfigurationTest.test_direct_dev_preserves_fixture_mode_defaults) ... ok
+test_preview_isolation_wins_over_dotenv_and_inherited_values (__main__.LaunchConfigurationTest.test_preview_isolation_wins_over_dotenv_and_inherited_values) ... ok
+test_preview_isolation_wins_without_dotenv (__main__.LaunchConfigurationTest.test_preview_isolation_wins_without_dotenv) ... ok
+
+----------------------------------------------------------------------
+Ran 4 tests in 0.543s
+
+OK

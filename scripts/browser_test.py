@@ -216,10 +216,15 @@ def main():
         page.screenshot(path=str(args.output / "workspace.png"), full_page=True)
         page.get_by_role("button", name="模型库", exact=False).click()
         expect(page.get_by_role("heading", name="认识模型，再作选择")).to_be_visible()
-        check(
-            "待训练" in page.locator(".el-table").inner_text(),
-            "浏览器展示真实模型待训练状态",
+        unregistered = page.locator(".model-card").filter(
+            has=page.get_by_role("heading", name="YOLOv8s", exact=True)
         )
+        expect(unregistered).to_have_count(1)
+        expect(unregistered).to_contain_text("待登记权重")
+        expect(
+            unregistered.get_by_role("button", name="用于识别", exact=True)
+        ).to_be_disabled()
+        check(True, "模型卡片显示未登记权重，且禁止用于识别")
         page.get_by_role("button", name="模型排行榜", exact=False).click()
         expect(page.locator(".ranking-controls")).to_be_visible()
         page.get_by_text("自选综合排名", exact=True).click()
@@ -228,8 +233,17 @@ def main():
         check(True, "浏览器综合排名与完整参照说明")
         page.screenshot(path=str(args.output / "rankings.png"), full_page=True)
         page.set_viewport_size({"width": 390, "height": 844})
-        page.get_by_role("button", name="调查工作台", exact=False).click()
-        page.screenshot(path=str(args.output / "mobile.png"), full_page=True)
+        page.get_by_role("button", name="展开导航", exact=True).click()
+        page.locator(".sidebar nav").get_by_role(
+            "button", name="调查工作台", exact=True
+        ).click()
+        expect(page.locator(".image-card img")).to_have_count(1)
+        page.locator(".image-card img").evaluate("async e => { await e.decode(); }")
+        page.screenshot(
+            path=str(args.output / "mobile.png"),
+            full_page=True,
+            animations="disabled",
+        )
         check(
             page.evaluate(
                 "document.documentElement.scrollWidth <= window.innerWidth + 1"

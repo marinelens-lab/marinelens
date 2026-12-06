@@ -1,0 +1,26 @@
+{
+  "passed": 4,
+  "failed": 0,
+  "checks": [
+    {
+      "method": "GET",
+      "path": "/admin/models/readiness",
+      "status": 403
+    },
+    {
+      "method": "POST",
+      "path": "/admin/models",
+      "status": 403
+    },
+    {
+      "method": "GET",
+      "path": "/admin;v=1/models/readiness",
+      "status": 403
+    },
+    {
+      "method": "POST",
+      "path": "/admin;v=1/models",
+      "status": 403
+    }
+  ]
+}

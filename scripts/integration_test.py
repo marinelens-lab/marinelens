@@ -161,7 +161,7 @@ def main():
     model_list = request("GET", "/models")
     check(
         all(
-            not m["can_infer"] and m["state"] == "待训练"
+            not m["can_infer"] and m["state"] == "待登记权重"
             for m in model_list
             if m["id"] in ("yolov8s", "yolo11s", "rtdetr-l")
         ),
@@ -433,8 +433,11 @@ def main():
         )
         state = request("GET", "/models/yolov8s")
         check(
-            state["state"] == "待评测" and not state["can_infer"],
-            "有权重登记无评测时显示待评测，未加载文件不能推理",
+            state["evaluation_status"] == "待评测"
+            and not state["can_infer"]
+            and state["state"] == "服务或权重未就绪"
+            and bool(state["readiness_reason"]),
+            "权重已登记但无评测时分别显示待评测与运行未就绪，未加载文件不能推理",
         )
         conflict = json.loads(json.dumps(weight_bundle))
         conflict["weight"]["sha256"] = "2" * 64

@@ -86,6 +86,16 @@ bash scripts/start_local.sh
 
 数据库连接、Java/Python 路径、算法地址、内部凭据、存储目录和设备配置见 [`.env.example`](.env.example)。数据集、权重、上传文件和真实密钥不提交 Git；少量审计日志与测试截图保存在 `docs/` 供验收追溯。
 
+### 获取正式模型权重
+
+三份正式权重将通过独立 GitHub Release 分发。自动下载、校验和安装入口：
+
+```bash
+python3 scripts/download_weights.py
+```
+
+**当前仅完成本地准备，Release尚未发布，默认联网下载暂不可用。** 后端启动后可追加 `--import-evaluations` 登记权重与评测；新数据库仅下载文件尚不能完成识别接入。完整路径设置、一次性登记及发布步骤见[模型权重下载](docs/模型权重下载.md)。
+
 ### 管理后台
 
 首次创建管理员时，在后端启动环境中设置 `MARINELENS_ADMIN_USERNAME` 和 `MARINELENS_ADMIN_PASSWORD`，使用尚未注册的用户名。管理员登录后可在「管理后台」查看账号、停用或启用普通用户、重置密码，以及新增、编辑、下架和恢复模型。下架模型会移出模型库和新任务选项，历史任务和评测仍可查看。
