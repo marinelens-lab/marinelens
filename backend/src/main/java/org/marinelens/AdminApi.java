@@ -11,6 +11,7 @@ import org.springframework.boot.ApplicationRunner;
 import org.springframework.web.bind.annotation.*;
 
 @RestController
+@AdminOnly
 @RequestMapping("/api/admin")
 class AdminApi implements ApplicationRunner {
   private final Store s;
@@ -44,7 +45,7 @@ class AdminApi implements ApplicationRunner {
 
   @GetMapping("/users")
   List<Map<String, Object>> users() {
-    return s.db.queryForList("SELECT id,username,account_role,enabled,created_at FROM users"
+    return s.db.queryForList("SELECT id,username,account_role,enabled,created_at,closed_at FROM users"
         + " ORDER BY created_at DESC,id");
   }
 
@@ -136,9 +137,11 @@ class AdminApi implements ApplicationRunner {
   }
 
   private void lockOrdinaryUser(String id) {
-    var roles = s.db.queryForList("SELECT account_role FROM users WHERE id=? FOR UPDATE", String.class, id);
-    require(!roles.isEmpty(), 404, "账号不存在");
-    require("USER".equals(roles.get(0)), 409, "只能管理普通账号");
+    var rows = s.db.queryForList("SELECT account_role,closed_at FROM users WHERE id=? FOR UPDATE", id);
+    require(!rows.isEmpty(), 404, "账号不存在");
+    var account = rows.get(0);
+    require("USER".equals(account.get("account_role")), 409, "只能管理普通账号");
+    require(account.get("closed_at") == null, 409, "账号已注销");
   }
 
   private String managedAdapter(String id) {

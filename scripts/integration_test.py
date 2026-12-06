@@ -13,6 +13,7 @@ from pathlib import Path
 import httpx
 import pymysql
 from PIL import Image, ImageDraw
+from email_fixture import EMAIL_TEST_HEADERS, fixture_email, get_fixture_code
 
 
 def fixture_bundle(mid, accuracy, latency, run):
@@ -70,7 +71,7 @@ def main():
     started = time.monotonic()
     checks = []
     run = "t" + uuid.uuid4().hex[:12]
-    client = httpx.Client(base_url=args.backend, timeout=30)
+    client = httpx.Client(base_url=args.backend.rstrip("/") + "/api", timeout=30)
 
     def check(condition, name):
         assert condition, name
@@ -78,7 +79,7 @@ def main():
         print("PASS", name, flush=True)
 
     def request(method, path, expected=200, **kw):
-        r = client.request(method, "/api" + path, **kw)
+        r = client.request(method, path, **kw)
         assert r.status_code == expected, (method, path, r.status_code, r.text[:600])
         return (
             r.json()
@@ -91,9 +92,23 @@ def main():
     check(True, "未登录访问受保护接口返回 401")
     user = run
     password = uuid.uuid4().hex
-    request("POST", "/auth/register", json={"username": user, "password": password})
+    credentials = {"username": user, "password": password}
+    phone = "19900000000"
+    request("POST", "/auth/register", 400, json={**credentials, "phone": phone, "code": "123456"})
+    email = fixture_email()
+    code = get_fixture_code(client, email)
     request(
-        "POST", "/auth/register", 409, json={"username": user, "password": password}
+        "POST", "/auth/registration-code", 429,
+        json={"email": " " + email.upper() + " "}, headers=EMAIL_TEST_HEADERS,
+    )
+    request(
+        "POST", "/auth/register", 400,
+        json={**credentials, "email": email, "code": f"{(int(code) + 1) % 1_000_000:06d}"},
+    )
+    request("POST", "/auth/register", json={**credentials, "email": email, "code": code})
+    request(
+        "POST", "/auth/register", 409,
+        json={**credentials, "username": user + "duplicate", "email": email.upper(), "code": code},
     )
     request(
         "POST", "/auth/login", 401, json={"username": user, "password": "wrong-pass"}
@@ -103,7 +118,26 @@ def main():
     )
     token = login["token"]
     client.headers["Authorization"] = "Bearer " + token
-    check(True, "注册、重复账户与错误登录")
+    check(True, "注册需邮箱验证，同一邮箱不能重复注册，密码错误时拒绝登录")
+
+    current_profile = request("GET", "/profile")
+    check(current_profile["email"] == email and current_profile["phone"] == "", "注册邮箱自动绑定")
+    new_email = fixture_email()
+    new_code = get_fixture_code(client, new_email, "/profile/email/code")
+    request("PUT", "/profile/email", 400, json={"email": new_email})
+    request(
+        "POST", "/auth/register", 400,
+        json={**credentials, "username": user + "scope", "email": new_email, "code": new_code},
+    )
+    updated = request("PUT", "/profile/email", json={"email": new_email, "code": new_code})
+    profile_update = request("PUT", "/profile", json={"phone": phone, "email": email})
+    public_profile = request("GET", "/profile/users/" + login["user_id"])
+    check(
+        updated["email"] == profile_update["email"] == new_email
+        and profile_update["phone"] == phone
+        and "email" not in public_profile and "phone" not in public_profile,
+        "邮箱换绑需要验证，手机号可以作为私密联系方式单独保存",
+    )
     s = request(
         "POST",
         "/surveys",
@@ -161,7 +195,7 @@ def main():
     model_list = request("GET", "/models")
     check(
         all(
-            not m["can_infer"] and m["state"] == "待训练"
+            not m["can_infer"] and m["state"] == "待登记权重"
             for m in model_list
             if m["id"] in ("yolov8s", "yolo11s", "rtdetr-l")
         ),
@@ -300,13 +334,21 @@ def main():
             "ZIP 包含明细、标注图和可追溯复核版本",
         )
     # Ownership checks with a second real account.
+    other_email = fixture_email()
+    other_code = get_fixture_code(client, other_email)
+    other_registration = {"password": password, "email": other_email, "code": other_code}
     request(
-        "POST", "/auth/register", json={"username": user + "b", "password": password}
+        "POST", "/auth/register", 409, json={**other_registration, "username": user}
+    )
+    request(
+        "POST", "/auth/register", json={**other_registration, "username": user + "b"}
     )
     other = request(
         "POST", "/auth/login", json={"username": user + "b", "password": password}
     )
     client.headers["Authorization"] = "Bearer " + other["token"]
+    check(request("PUT", "/profile", json={"phone": phone})["phone"] == phone,
+          "不同账号可填写相同的联系手机号")
     for path in (
         f"/images/{image['id']}/content",
         f"/surveys/{s['id']}/images",
@@ -433,8 +475,11 @@ def main():
         )
         state = request("GET", "/models/yolov8s")
         check(
-            state["state"] == "待评测" and not state["can_infer"],
-            "有权重登记无评测时显示待评测，未加载文件不能推理",
+            state["evaluation_status"] == "待评测"
+            and not state["can_infer"]
+            and state["state"] == "服务或权重未就绪"
+            and bool(state["readiness_reason"]),
+            "权重已登记但无评测时分别显示待评测与运行未就绪，未加载文件不能推理",
         )
         conflict = json.loads(json.dumps(weight_bundle))
         conflict["weight"]["sha256"] = "2" * 64

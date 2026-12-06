@@ -1,0 +1,57 @@
+{
+  "schema_version": 1,
+  "release_tag": "ruod-weights-v1",
+  "publication_status": "prepared-not-published",
+  "base_url": "https://github.com/marinelens-lab/marinelens/releases/download/ruod-weights-v1",
+  "files": [
+    {
+      "name": "registry.json",
+      "bytes": 1516,
+      "sha256": "486a727539b33837678b6989ff9b6c01e0b22f594f1de3acaf2d70724d6d0078"
+    },
+    {
+      "name": "rtdetr-l-ruod-gpu-b8-seed2026-v1.pt",
+      "bytes": 66251389,
+      "sha256": "2f307ee879608e92fab8053e3bc0c079fb3104de62c201a5902d0e5d1290ee09"
+    },
+    {
+      "name": "rtdetr-l-ruod-gpu-b8-seed2026-v1.weight.json",
+      "bytes": 3617,
+      "sha256": "bab860d559e17ebe9175dde693c688239e30e2bb100d0a6e80463c9c953fb4a1"
+    },
+    {
+      "name": "yolo11s-ruod-gpu-b8-seed2026-v1.pt",
+      "bytes": 19167898,
+      "sha256": "1aa3b09cebf4f20f4f6cd97b33b77c50d63a9d3eb0b59f601fe0c0ef580213ca"
+    },
+    {
+      "name": "yolo11s-ruod-gpu-b8-seed2026-v1.weight.json",
+      "bytes": 3547,
+      "sha256": "150a63b5b4da91eac0c6e747c60da4f05b49618a82861849bd7a37e3c2e30a78"
+    },
+    {
+      "name": "yolov8s-ruod-gpu-b8-seed2026-v1.pt",
+      "bytes": 22509162,
+      "sha256": "e2eee5147e168f11dae8a23aa8e36e9ca626dc20afec61a5542f483e5f7b1e7c"
+    },
+    {
+      "name": "yolov8s-ruod-gpu-b8-seed2026-v1.weight.json",
+      "bytes": 3547,
+      "sha256": "616962066863d19cbcfff04642fbc5e0b6866ac3a47b4af65c7cdd249f45fd5b"
+    }
+  ],
+  "evaluations": [
+    {
+      "path": "docs/evidence-gpu/partial-results/yolov8s-evaluation.json",
+      "sha256": "678ffbc85389edcdc08a7e1cdbd5c36f08f94f0b5daf8f46b38f0fbd649e1af1"
+    },
+    {
+      "path": "docs/evidence-gpu/partial-results/yolo11s-evaluation.json",
+      "sha256": "950acf45cd8896604b47bd28a877663cd1c34f2ea28b7797f31477d9d2ddec37"
+    },
+    {
+      "path": "docs/evidence-gpu/partial-results/rtdetr-l-evaluation.json",
+      "sha256": "f8e13909a11b6f50a3640e9697d7b558fe54a13b11e69801a3d3055d2bafacfb"
+    }
+  ]
+}

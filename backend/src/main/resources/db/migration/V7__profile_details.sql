@@ -1,0 +1,3 @@
+ALTER TABLE user_profiles
+    ADD COLUMN gender VARCHAR(6) NOT NULL DEFAULT '',
+    ADD COLUMN region VARCHAR(80) NOT NULL DEFAULT '';

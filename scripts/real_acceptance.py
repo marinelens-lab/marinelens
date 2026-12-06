@@ -1,6 +1,6 @@
 """Exercise the first release with registered RUOD weights and real images.
 
-Creates a clearly labelled acceptance account/survey and retains its records.
+Uses a registered acceptance account and retains the new survey and its records.
 Review edits test software persistence; they are not expert annotation or accuracy evidence.
 """
 
@@ -33,6 +33,10 @@ def main():
         "--chromium", default=None, help="Optional existing Chromium executable"
     )
     args = p.parse_args()
+    username = os.environ.get("ACCEPTANCE_USERNAME")
+    password = os.environ.get("ACCEPTANCE_PASSWORD")
+    if not username or not password:
+        p.error("请使用已注册的普通验收账号设置 ACCEPTANCE_USERNAME 和 ACCEPTANCE_PASSWORD")
     args.output.mkdir(parents=True, exist_ok=True)
     checks, errors, result_records = [], [], []
     client = httpx.Client(base_url=args.backend + "/api", timeout=180)
@@ -58,11 +62,10 @@ def main():
     board = None
     expected = {}
     for model in ("yolov8s", "yolo11s", "rtdetr-l"):
-        document = json.loads(
-            (
-                args.evaluation_root / f"{model}-seed2026-b8-v1/evaluation.json"
-            ).read_text()
-        )
+        source = args.evaluation_root / f"{model}-seed2026-b8-v1/evaluation.json"
+        if not source.exists():
+            source = args.evaluation_root / f"{model}-evaluation.json"
+        document = json.loads(source.read_text())
         ev = document["evaluation"]
         assert ev["metadata"]["provenance"] == "real"
         expected[model] = ev
@@ -73,9 +76,6 @@ def main():
             request("POST", "/import", json=document, headers=headers)["idempotent"],
             model + "正式评测导入及幂等重导",
         )
-    username = "real验收" + uuid.uuid4().hex[:10]
-    password = uuid.uuid4().hex
-    request("POST", "/auth/register", json={"username": username, "password": password})
     login = request(
         "POST", "/auth/login", json={"username": username, "password": password}
     )
@@ -122,11 +122,12 @@ def main():
         len(composite["items"]) == 3 and composite["weights"]["map50_95"] == 0.75,
         "真实指标综合排名与权重归一化",
     )
+    survey_name = "首版真实模型验收 · RUOD公开图片 · " + uuid.uuid4().hex[:8]
     survey = request(
         "POST",
         "/surveys",
         json={
-            "name": "首版真实模型验收 · RUOD公开图片",
+            "name": survey_name,
             "description": "软件验收演示；非现场调查。复核编辑为功能检查，不作专家标注或精度证据。",
             "location": None,
             "survey_date": None,
@@ -249,11 +250,14 @@ def main():
         page = browser.new_page(viewport={"width": 1440, "height": 1000})
         page.on("pageerror", lambda e: errors.append(str(e)))
         page.goto(args.url, wait_until="networkidle")
-        page.get_by_placeholder("3–40 字：中文、字母、数字或下划线").fill(username)
-        page.get_by_placeholder("至少 8 个字符").fill(password)
+        page.get_by_label("用户名", exact=True).fill(username)
+        page.get_by_label("密码", exact=True).fill(password)
         page.get_by_role("button", name="登录", exact=True).click()
         expect(page.get_by_role("heading", name="调查工作台")).to_be_visible()
         expect(page.locator(".image-card")).to_have_count(len(image_ids))
+        expect(page.locator(".image-card img")).to_have_count(len(image_ids))
+        for thumbnail in page.locator(".image-card img").all():
+            thumbnail.evaluate("async e => { await e.decode(); }")
         check(True, "浏览器登录、调查和真实图片持久化展示")
         page.screenshot(path=str(args.output / "workspace.png"), full_page=True)
         page.locator(".image-card .el-checkbox").first.click()
@@ -296,6 +300,14 @@ def main():
         for canvas in compare.locator(".box-canvas").all():
             expect(canvas.locator("g rect").first).to_be_visible()
         check(True, "浏览器同图真实模型预测并排对比")
+        compare.locator(".comparison-toolbar .el-tag__close").last.click()
+        expect(compare.locator(".box-canvas")).to_have_count(0)
+        compare.locator(".comparison-toolbar .el-select").click()
+        page.get_by_role("option").filter(has_text="yolo11s").click()
+        compare.locator(".el-dialog__title").click()
+        expect(compare.locator(".box-canvas")).to_have_count(2)
+        expect(compare.locator(".compare-grid")).to_contain_text("yolo11s")
+        check(True, "三模型同图结果中切换所对比的两份结果")
         wait_for_canvas_images(compare)
         page.screenshot(
             path=str(args.output / "compare.png"), full_page=True, animations="disabled"
@@ -333,6 +345,9 @@ def main():
         check(True, "浏览器下载真实复核结果ZIP")
         page.reload(wait_until="networkidle")
         page.get_by_role("button", name="识别记录", exact=False).click()
+        page.locator(".filter-grid .el-select").first.click()
+        page.get_by_role("option", name=survey_name, exact=True).click()
+        page.get_by_role("button", name="筛选", exact=True).click()
         expect(page.get_by_role("button", name="查看与复核")).to_have_count(
             expected_tasks
         )

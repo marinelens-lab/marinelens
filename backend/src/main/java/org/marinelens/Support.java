@@ -12,8 +12,10 @@ import java.nio.charset.StandardCharsets;
 import java.security.*;
 import java.util.*;
 import javax.imageio.ImageIO;
+import javax.crypto.Mac;
 import javax.crypto.SecretKeyFactory;
 import javax.crypto.spec.PBEKeySpec;
+import javax.crypto.spec.SecretKeySpec;
 import org.springframework.http.*;
 import org.springframework.web.bind.annotation.*;
 
@@ -72,6 +74,16 @@ final class Support {
 
   static String hash(String s) {
     return hash(s.getBytes(StandardCharsets.UTF_8));
+  }
+
+  static byte[] hmacSha256(byte[] key, String message) {
+    try {
+      var mac = Mac.getInstance("HmacSHA256");
+      mac.init(new SecretKeySpec(key, "HmacSHA256"));
+      return mac.doFinal(message.getBytes(StandardCharsets.UTF_8));
+    } catch (GeneralSecurityException e) {
+      throw new IllegalStateException(e);
+    }
   }
 
   static String uid(HttpServletRequest r) {
