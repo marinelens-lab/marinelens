@@ -103,7 +103,7 @@ def load_manifest(path):
     return doc
 
 
-def install(doc, root, registry, base_url):
+def install(doc, root, registry, base_url, use_release_api=False):
     entries = doc["files"]
     destinations = {
         e["name"]: registry if e["name"] == "registry.json" else root / e["name"]
@@ -125,11 +125,17 @@ def install(doc, root, registry, base_url):
                 print("已校验，跳过：", e["name"], flush=True)
                 continue
             path = Path(staging) / e["name"]
-            url = base_url.rstrip("/") + "/" + e["name"]
+            url = (e.get("api_url") if use_release_api else None) or base_url.rstrip(
+                "/"
+            ) + "/" + e["name"]
             print("下载：", e["name"], flush=True)
             try:
                 request = urllib.request.Request(
-                    url, headers={"User-Agent": "MarineLens-weight-downloader/1"}
+                    url,
+                    headers={
+                        "User-Agent": "MarineLens-weight-downloader/1",
+                        "Accept": "application/octet-stream",
+                    },
                 )
                 with urllib.request.urlopen(request, timeout=60) as response, path.open(
                     "wb"
@@ -224,7 +230,13 @@ def main():
         )
         if args.import_evaluations and not env.get("IMPORT_TOKEN"):
             raise ValueError("登记评测需在.env或环境中配置IMPORT_TOKEN")
-        install(doc, root, registry, args.base_url or doc["base_url"])
+        install(
+            doc,
+            root,
+            registry,
+            args.base_url or doc["base_url"],
+            use_release_api=not args.base_url,
+        )
         print("三份权重及元数据已校验并放置到：", root)
         if args.import_evaluations:
             import_evaluations(

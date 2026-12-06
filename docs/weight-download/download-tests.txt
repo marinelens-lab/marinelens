@@ -12,6 +12,10 @@ test_download_places_verified_files_and_repeat_never_fetches (__main__.Downloads
 已校验，跳过： registry.json
 ok
 test_existing_wrong_checkpoint_is_not_overwritten (__main__.Downloads.test_existing_wrong_checkpoint_is_not_overwritten) ... ok
+test_explicit_mirror_does_not_use_published_asset_urls (__main__.Downloads.test_explicit_mirror_does_not_use_published_asset_urls) ... 下载： model.pt
+下载： model.weight.json
+下载： registry.json
+ok
 test_manifest_rejects_path_traversal_and_duplicate_names (__main__.Downloads.test_manifest_rejects_path_traversal_and_duplicate_names) ... ok
 test_missing_release_has_actionable_error_and_no_partial_install (__main__.Downloads.test_missing_release_has_actionable_error_and_no_partial_install) ... 下载： model.pt
 下载： model.weight.json
@@ -19,9 +23,13 @@ test_missing_release_has_actionable_error_and_no_partial_install (__main__.Downl
 ok
 test_optional_import_posts_pinned_evaluations (__main__.Downloads.test_optional_import_posts_pinned_evaluations) ... 已登记正式评测： evaluation.json
 ok
+test_published_asset_urls_can_download_without_credentials (__main__.Downloads.test_published_asset_urls_can_download_without_credentials) ... 下载： model.pt
+下载： model.weight.json
+下载： registry.json
+ok
 test_relative_and_variable_paths_match_project_config (__main__.Downloads.test_relative_and_variable_paths_match_project_config) ... ok
 
 ----------------------------------------------------------------------
-Ran 10 tests in 5.443s
+Ran 12 tests in 6.646s
 
 OK

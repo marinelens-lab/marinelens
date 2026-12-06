@@ -172,6 +172,32 @@ class Downloads(unittest.TestCase):
             d.import_evaluations(doc, self.url, "unit-token-only")
         self.assertEqual(self.server.received, [])
 
+    def test_published_asset_urls_can_download_without_credentials(self):
+        doc = copy.deepcopy(self.doc)
+        for entry in doc["files"]:
+            entry["api_url"] = self.url + "/" + entry["name"]
+        d.install(
+            doc,
+            self.target,
+            self.target / "registry.json",
+            self.url + "/missing",
+            use_release_api=True,
+        )
+        self.assertTrue((self.target / "model.pt").is_file())
+
+    def test_explicit_mirror_does_not_use_published_asset_urls(self):
+        doc = copy.deepcopy(self.doc)
+        for entry in doc["files"]:
+            entry["api_url"] = self.url + "/missing"
+        d.install(
+            doc,
+            self.target,
+            self.target / "registry.json",
+            self.url,
+            use_release_api=False,
+        )
+        self.assertTrue((self.target / "model.pt").is_file())
+
 
 if __name__ == "__main__":
     unittest.main()

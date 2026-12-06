@@ -88,13 +88,13 @@ bash scripts/start_local.sh
 
 ### 获取正式模型权重
 
-三份正式权重将通过独立 GitHub Release 分发。自动下载、校验和安装入口：
+三份正式权重已通过 [GitHub Release：ruod-weights-v1](https://github.com/marinelens-lab/marinelens/releases/tag/ruod-weights-v1) 分发。自动下载、校验和安装入口：
 
 ```bash
 python3 scripts/download_weights.py
 ```
 
-**当前仅完成本地准备，Release尚未发布，默认联网下载暂不可用。** 后端启动后可追加 `--import-evaluations` 登记权重与评测；新数据库仅下载文件尚不能完成识别接入。完整路径设置、一次性登记及发布步骤见[模型权重下载](docs/模型权重下载.md)。
+后端启动后可追加 `--import-evaluations` 登记权重与评测；新数据库仅下载文件尚不能完成识别接入。完整路径设置、一次性登记及发布步骤见[模型权重下载](docs/模型权重下载.md)。
 
 ### 管理后台
 

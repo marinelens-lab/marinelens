@@ -1,0 +1,56 @@
+{
+  "url": "https://github.com/marinelens-lab/marinelens/releases/tag/ruod-weights-v1",
+  "tag": "ruod-weights-v1",
+  "published_at": "2026-12-06T14:08:55Z",
+  "author": "shen5920",
+  "assets": [
+    {
+      "name": "registry.json",
+      "bytes": 1516,
+      "digest": "sha256:486a727539b33837678b6989ff9b6c01e0b22f594f1de3acaf2d70724d6d0078",
+      "download_url": "https://github.com/marinelens-lab/marinelens/releases/download/untagged-69664bfaa851c82dc07c/registry.json"
+    },
+    {
+      "name": "rtdetr-l-ruod-gpu-b8-seed2026-v1.pt",
+      "bytes": 66251389,
+      "digest": "sha256:2f307ee879608e92fab8053e3bc0c079fb3104de62c201a5902d0e5d1290ee09",
+      "download_url": "https://github.com/marinelens-lab/marinelens/releases/download/untagged-69664bfaa851c82dc07c/rtdetr-l-ruod-gpu-b8-seed2026-v1.pt"
+    },
+    {
+      "name": "rtdetr-l-ruod-gpu-b8-seed2026-v1.weight.json",
+      "bytes": 3617,
+      "digest": "sha256:bab860d559e17ebe9175dde693c688239e30e2bb100d0a6e80463c9c953fb4a1",
+      "download_url": "https://github.com/marinelens-lab/marinelens/releases/download/untagged-69664bfaa851c82dc07c/rtdetr-l-ruod-gpu-b8-seed2026-v1.weight.json"
+    },
+    {
+      "name": "SHA256SUMS",
+      "bytes": 715,
+      "digest": "sha256:8cd5d0962717b98110b31e39b3c42676f1e223622b10bbe7e18cc41fab197573",
+      "download_url": "https://github.com/marinelens-lab/marinelens/releases/download/untagged-69664bfaa851c82dc07c/SHA256SUMS"
+    },
+    {
+      "name": "yolo11s-ruod-gpu-b8-seed2026-v1.pt",
+      "bytes": 19167898,
+      "digest": "sha256:1aa3b09cebf4f20f4f6cd97b33b77c50d63a9d3eb0b59f601fe0c0ef580213ca",
+      "download_url": "https://github.com/marinelens-lab/marinelens/releases/download/untagged-69664bfaa851c82dc07c/yolo11s-ruod-gpu-b8-seed2026-v1.pt"
+    },
+    {
+      "name": "yolo11s-ruod-gpu-b8-seed2026-v1.weight.json",
+      "bytes": 3547,
+      "digest": "sha256:150a63b5b4da91eac0c6e747c60da4f05b49618a82861849bd7a37e3c2e30a78",
+      "download_url": "https://github.com/marinelens-lab/marinelens/releases/download/untagged-69664bfaa851c82dc07c/yolo11s-ruod-gpu-b8-seed2026-v1.weight.json"
+    },
+    {
+      "name": "yolov8s-ruod-gpu-b8-seed2026-v1.pt",
+      "bytes": 22509162,
+      "digest": "sha256:e2eee5147e168f11dae8a23aa8e36e9ca626dc20afec61a5542f483e5f7b1e7c",
+      "download_url": "https://github.com/marinelens-lab/marinelens/releases/download/untagged-69664bfaa851c82dc07c/yolov8s-ruod-gpu-b8-seed2026-v1.pt"
+    },
+    {
+      "name": "yolov8s-ruod-gpu-b8-seed2026-v1.weight.json",
+      "bytes": 3547,
+      "digest": "sha256:616962066863d19cbcfff04642fbc5e0b6866ac3a47b4af65c7cdd249f45fd5b",
+      "download_url": "https://github.com/marinelens-lab/marinelens/releases/download/untagged-69664bfaa851c82dc07c/yolov8s-ruod-gpu-b8-seed2026-v1.weight.json"
+    }
+  ]
+}
