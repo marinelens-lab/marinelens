@@ -1,13 +1,19 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref } from "vue";
 import { api, notify, post } from "../api";
+import CommunityAuthor from "./CommunityAuthor.vue";
 
 const props = defineProps<{ postId: string }>();
-const emit = defineEmits<{ "count-change": [total: number] }>();
+const emit = defineEmits<{
+  "count-change": [total: number];
+  "open-profile": [userId: string];
+}>();
 
 type Comment = {
   id: string;
+  author_id: string | null;
   author_name: string;
+  has_avatar: boolean;
   body: string;
   created_at: string;
   mine: boolean;
@@ -121,10 +127,6 @@ async function remove(comment: Comment) {
   }
 }
 
-function initial(name: string) {
-  return (name || "?").slice(0, 1).toUpperCase();
-}
-
 onMounted(load);
 onUnmounted(() => { active = false; });
 </script>
@@ -141,14 +143,15 @@ onUnmounted(() => { active = false; });
       评论加载失败。
       <el-button link type="primary" size="small" @click="load">重试</el-button>
     </p>
-    <p v-else-if="!loading && !items.length" class="muted small">还没有评论，来说两句。</p>
+    <p v-else-if="!loading && !items.length" class="muted small">暂无评论。</p>
 
     <ul class="comment-list">
       <li v-for="comment in visible" :key="comment.id" class="comment">
-        <span class="avatar comment-avatar" aria-hidden="true">{{ initial(comment.author_name) }}</span>
+        <CommunityAuthor class="comment-avatar" avatar :has-avatar="comment.has_avatar"
+          :user-id="comment.author_id" :name="comment.author_name" @open="emit('open-profile', $event)" />
         <div class="comment-main">
           <div class="comment-meta">
-            <strong>{{ comment.author_name }}</strong>
+            <CommunityAuthor :user-id="comment.author_id" :name="comment.author_name" @open="emit('open-profile', $event)" />
             <time :datetime="comment.created_at" class="muted small">
               {{ new Date(comment.created_at).toLocaleString("zh-CN") }}
             </time>
@@ -169,10 +172,11 @@ onUnmounted(() => { active = false; });
 
           <ul v-if="comment.replies?.length" class="reply-list">
             <li v-for="reply in comment.replies" :key="reply.id" class="comment reply">
-              <span class="avatar comment-avatar small-avatar" aria-hidden="true">{{ initial(reply.author_name) }}</span>
+              <CommunityAuthor class="comment-avatar small-avatar" avatar :has-avatar="reply.has_avatar"
+                :user-id="reply.author_id" :name="reply.author_name" @open="emit('open-profile', $event)" />
               <div class="comment-main">
                 <div class="comment-meta">
-                  <strong>{{ reply.author_name }}</strong>
+                  <CommunityAuthor :user-id="reply.author_id" :name="reply.author_name" @open="emit('open-profile', $event)" />
                   <time :datetime="reply.created_at" class="muted small">
                     {{ new Date(reply.created_at).toLocaleString("zh-CN") }}
                   </time>
@@ -219,7 +223,7 @@ onUnmounted(() => { active = false; });
 .comment { display: flex; gap: 8px; padding: 6px 0; }
 .reply-list { margin-top: 6px; padding-left: 12px; border-left: 2px solid var(--el-border-color-lighter); }
 .comment-main { flex: 1; min-width: 0; }
-.comment-meta { display: flex; align-items: baseline; gap: 8px; }
+.comment-meta { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; }
 .comment-body { margin: 2px 0 0; white-space: pre-wrap; word-break: break-word; }
 .comment-actions { display: flex; gap: 4px; margin-top: 2px; }
 .comment-avatar { width: 28px; height: 28px; font-size: 12px; flex: none; }

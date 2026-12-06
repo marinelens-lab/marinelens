@@ -3,7 +3,7 @@ import { computed, onMounted, ref } from "vue";
 import { ElMessage, ElMessageBox } from "element-plus";
 import { api, notify } from "../api";
 import AdminContactSettings from "./AdminContactSettings.vue";
-import AdminModelSettings from "./AdminModelSettings.vue";
+import ModelManagement from "./ModelManagement.vue";
 import ChatPanel from "./ChatPanel.vue";
 
 type Account = {
@@ -12,6 +12,7 @@ type Account = {
   account_role: "USER" | "ADMIN";
   enabled: boolean;
   created_at: string;
+  closed_at: string | null;
 };
 
 defineProps<{ supportUnread?: number }>();
@@ -180,7 +181,7 @@ async function savePassword() {
         <el-table-column label="状态" width="100">
           <template #default="{ row }">
             <el-tag :type="row.enabled ? 'success' : 'info'">{{
-              row.enabled ? "已启用" : "已停用"
+              row.closed_at ? "已注销" : (row.enabled ? "已启用" : "已停用")
             }}</el-tag>
           </template>
         </el-table-column>
@@ -191,7 +192,7 @@ async function savePassword() {
         </el-table-column>
         <el-table-column fixed="right" label="操作" width="174">
           <template #default="{ row }">
-            <template v-if="row.account_role === 'USER'">
+            <template v-if="row.account_role === 'USER' && !row.closed_at">
               <el-button
                 link
                 :type="row.enabled ? 'danger' : 'primary'"
@@ -219,7 +220,7 @@ async function savePassword() {
       @unread-change="emit('support-unread-change', $event)"
     />
     <AdminContactSettings v-else-if="section === 'contact'" />
-    <AdminModelSettings v-else @models-changed="emit('models-changed')" />
+    <ModelManagement v-else @models-changed="emit('models-changed')" />
   </section>
 
   <el-dialog

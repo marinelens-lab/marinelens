@@ -3,12 +3,76 @@
 import argparse
 import io
 import json
+import re
 import time
 import uuid
 from pathlib import Path
 import httpx
 from PIL import Image, ImageDraw
 from playwright.sync_api import sync_playwright, expect
+from email_fixture import EMAIL_TEST_HEADERS, fixture_email, register_fixture_user
+
+
+def check_profile_actions(page, backend, username, password):
+    author = username + "-author"
+    credentials = {"username": username, "password": password}
+    token = page.evaluate("localStorage.getItem('marine-token')")
+    with httpx.Client(base_url=backend.rstrip("/") + "/api", timeout=30) as client:
+        registered = register_fixture_user(client, author, password)
+        author_auth = client.post("/auth/login", json={"username": author, "password": password})
+        author_auth.raise_for_status()
+        published = client.post(
+            "/community/posts",
+            headers={"Authorization": "Bearer " + author_auth.json()["token"]},
+            files={"kind": (None, "moment"), "body": (None, "个人主页关注测试")},
+        )
+        published.raise_for_status()
+        second_login = client.post("/auth/login", json=credentials)
+        second_login.raise_for_status()
+        second_token = second_login.json()["token"]
+
+        page.set_viewport_size({"width": 1440, "height": 1000})
+        navigation = page.locator(".sidebar nav")
+        navigation.get_by_role("button", name="社区", exact=True).click()
+        card = page.locator(f"#post-{published.json()['id']}")
+        card.get_by_role("button", name=author, exact=True).click()
+        profile = page.locator(".profile-page")
+        followers = profile.locator(".profile-stats div").filter(has_text="粉丝").locator("dd")
+        expect(followers).to_have_text("0")
+        profile.get_by_role("button", name="关注", exact=True).click()
+        expect(profile.get_by_role("button", name="已关注", exact=True)).to_be_visible()
+        expect(followers).to_have_text("1")
+        duplicate = client.put(
+            f"/community/follows/{registered['id']}", headers={"Authorization": "Bearer " + token}
+        )
+        assert duplicate.json() == {"following": True, "followers": 1}
+        profile.get_by_role("button", name="返回社区", exact=True).click()
+        expect(card.get_by_role("button", name="已关注", exact=True)).to_be_visible()
+        page.locator(".community-controls").get_by_text("关注", exact=True).click()
+        expect(card).to_be_visible()
+        card.get_by_role("button", name=author, exact=True).click()
+        profile.get_by_role("button", name="已关注", exact=True).click()
+        expect(followers).to_have_text("0")
+        profile.get_by_role("button", name="返回社区", exact=True).click()
+        page.locator(".community-controls").get_by_text("关注", exact=True).click()
+        expect(page.get_by_text("关注的用户暂无这类发布。", exact=True)).to_be_visible()
+
+        navigation.get_by_role("button", name="个人主页", exact=True).click()
+        expect(profile.get_by_role("button", name="关注", exact=True)).to_have_count(0)
+        profile.get_by_role("button", name="注销账户", exact=True).click()
+        dialog = page.get_by_role("dialog", name="注销账户")
+        dialog.get_by_role("button", name="取消", exact=True).click()
+        expect(dialog).to_be_hidden()
+        profile.get_by_role("button", name="注销账户", exact=True).click()
+        dialog.get_by_label("当前密码", exact=True).fill(password + "wrong")
+        dialog.get_by_role("button", name="确认注销", exact=True).click()
+        expect(page.get_by_text("当前密码不正确", exact=True)).to_be_visible()
+        dialog.get_by_label("当前密码", exact=True).fill(password)
+        dialog.get_by_role("button", name="确认注销", exact=True).click()
+        expect(page.get_by_role("heading", name="登录工作台")).to_be_visible()
+        for session in (token, second_token):
+            assert client.get("/auth/me", headers={"Authorization": "Bearer " + session}).status_code == 401
+        assert client.post("/auth/login", json=credentials).status_code == 401
 
 
 def main():
@@ -32,11 +96,6 @@ def main():
         checks.append(name)
         print("PASS", name, flush=True)
 
-    with httpx.Client(base_url=args.backend, timeout=30) as client:
-        r = client.post(
-            "/api/auth/register", json={"username": run, "password": password}
-        )
-        r.raise_for_status()
     with sync_playwright() as pw:
         browser = pw.chromium.launch(
             executable_path=args.chromium, headless=True, args=["--no-sandbox"]
@@ -48,8 +107,23 @@ def main():
         page.on("pageerror", lambda e: errors.append(str(e)))
         page.goto(args.url, wait_until="networkidle")
         page.screenshot(path=str(args.output / "login.png"), full_page=True)
-        page.get_by_placeholder("3–40 字：中文、字母、数字或下划线").fill(run)
-        page.get_by_placeholder("至少 8 个字符").fill(password)
+        page.route("**/api/auth/registration-code", lambda route: route.continue_(
+            headers={**route.request.headers, **EMAIL_TEST_HEADERS}
+        ))
+        page.get_by_role("button", name="还没有账户？注册").click()
+        page.get_by_label("用户名", exact=True).fill(run)
+        page.get_by_label("密码", exact=True).fill(password)
+        page.get_by_label("邮箱", exact=True).fill(fixture_email())
+        with page.expect_response("**/api/auth/registration-code") as sms:
+            page.get_by_role("button", name="获取验证码").click()
+        code = sms.value.json()["test_code"]
+        expect(page.get_by_role("button", name=re.compile(r"秒后重发"))).to_be_disabled()
+        page.get_by_label("邮箱验证码", exact=True).fill(code)
+        page.get_by_role("button", name="注册账户", exact=True).click()
+        expect(page.get_by_role("heading", name="登录工作台")).to_be_visible()
+        check(True, "浏览器通过邮箱验证码注册并显示重发倒计时")
+        page.get_by_label("用户名", exact=True).fill(run)
+        page.get_by_label("密码", exact=True).fill(password)
         page.get_by_role("button", name="登录", exact=True).click()
         expect(page.get_by_role("heading", name="调查工作台")).to_be_visible()
         check(True, "浏览器登录并加载工作台")
@@ -82,7 +156,7 @@ def main():
         page.get_by_role("option").filter(has_text="fixture-b").click()
         page.locator(".page-heading h1").click()
         page.get_by_role("button", name="开始识别").click()
-        expect(page.get_by_role("heading", name="每一次判断，都有记录")).to_be_visible()
+        expect(page.get_by_role("heading", name="识别记录", exact=True)).to_be_visible()
         expect(page.get_by_role("button", name="查看与复核").first).to_be_visible(
             timeout=30000
         )
@@ -215,27 +289,44 @@ def main():
         )
         page.screenshot(path=str(args.output / "workspace.png"), full_page=True)
         page.get_by_role("button", name="模型库", exact=False).click()
-        expect(page.get_by_role("heading", name="认识模型，再作选择")).to_be_visible()
-        check(
-            "待训练" in page.locator(".el-table").inner_text(),
-            "浏览器展示真实模型待训练状态",
+        expect(page.get_by_role("heading", name="模型库", exact=True)).to_be_visible()
+        unregistered = page.locator(".model-card").filter(
+            has=page.get_by_role("heading", name="YOLOv8s", exact=True)
         )
+        expect(unregistered).to_have_count(1)
+        expect(unregistered).to_contain_text("待登记权重")
+        expect(
+            unregistered.get_by_role("button", name="用于识别", exact=True)
+        ).to_be_disabled()
+        check(True, "模型卡片显示未登记权重，且禁止用于识别")
         page.get_by_role("button", name="模型排行榜", exact=False).click()
         expect(page.locator(".ranking-controls")).to_be_visible()
         page.get_by_text("自选综合排名", exact=True).click()
         page.get_by_role("button", name="应用权重").click()
+        page.get_by_text("排名依据", exact=True).click()
         expect(page.locator(".bounds")).to_be_visible()
         check(True, "浏览器综合排名与完整参照说明")
         page.screenshot(path=str(args.output / "rankings.png"), full_page=True)
         page.set_viewport_size({"width": 390, "height": 844})
-        page.get_by_role("button", name="调查工作台", exact=False).click()
-        page.screenshot(path=str(args.output / "mobile.png"), full_page=True)
+        page.get_by_role("button", name="展开导航", exact=True).click()
+        page.locator(".sidebar nav").get_by_role(
+            "button", name="调查工作台", exact=True
+        ).click()
+        expect(page.locator(".image-card img")).to_have_count(1)
+        page.locator(".image-card img").evaluate("async e => { await e.decode(); }")
+        page.screenshot(
+            path=str(args.output / "mobile.png"),
+            full_page=True,
+            animations="disabled",
+        )
         check(
             page.evaluate(
                 "document.documentElement.scrollWidth <= window.innerWidth + 1"
             ),
             "移动端页面无横向溢出",
         )
+        check_profile_actions(page, args.backend, run, password)
+        check(True, "个人主页可关注和取消关注，注销需验证密码并撤销全部会话")
         check(not errors, "浏览器运行无未捕获 JS 错误")
         client.close()
         browser.close()

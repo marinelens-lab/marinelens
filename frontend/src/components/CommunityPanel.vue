@@ -1,11 +1,13 @@
 <script setup lang="ts">
 import { computed, nextTick, onUnmounted, reactive, ref, watch } from "vue";
 import { ElMessage, ElMessageBox } from "element-plus";
-import { api, notify } from "../api";
+import { api, notify, setCommunityFollowing } from "../api";
 import ProtectedImage from "./ProtectedImage.vue";
 import CommentSection from "./CommentSection.vue";
+import CommunityAuthor from "./CommunityAuthor.vue";
 
 const props = defineProps<{ focusPost?: string }>();
+const emit = defineEmits<{ "open-profile": [userId: string] }>();
 
 type Kind = "moment" | "blog";
 type Feed = "recommended" | "following" | "mine";
@@ -68,7 +70,7 @@ const kindOptions = [
 ];
 const emptyMessage: Record<Feed, string> = {
   recommended: "还没有人发布动态或博客。",
-  following: "关注的用户还没有这类发布。可以去推荐中发现作者。",
+  following: "关注的用户暂无这类发布。",
   mine: "你还没有这类发布。",
 };
 
@@ -116,12 +118,12 @@ async function changeFollow(id: string, following: boolean) {
   if (pending.has(id)) return;
   pending.add(id);
   try {
-    await api(`/community/follows/${id}`, { method: following ? "PUT" : "DELETE" });
+    const result = await setCommunityFollowing(id, following);
     for (const post of displayedPosts.value) {
-      if (post.author_id === id) post.following = following;
+      if (post.author_id === id) post.following = result.following;
     }
     if (feed.value === "following") await Promise.all([loadFollows(), loadPosts()]);
-    ElMessage.success(following ? "已关注" : "已取消关注");
+    ElMessage.success(result.following ? "已关注" : "已取消关注");
   } catch (error) {
     notify(error);
   } finally {
@@ -287,7 +289,6 @@ async function publish() {
 }
 
 const imagePath = (id: string) => `/community/images/${id}`;
-const initial = (name: string) => Array.from(name)[0]?.toUpperCase() || "?";
 const shortBlog = (post: Post) => post.kind === "blog" && post.body.length > 220;
 
 onUnmounted(() => { generation++; focusGeneration++; clearPictures(); });
@@ -307,7 +308,7 @@ onUnmounted(() => { generation++; focusGeneration++; clearPictures(); });
       <strong>关注的人</strong>
       <div class="following-tags">
         <el-tag v-for="account in followed" :key="account.id" closable type="info" @close="changeFollow(account.id, false)">
-          {{ account.name }}
+          <CommunityAuthor :user-id="account.id" :name="account.name" @open="emit('open-profile', $event)" />
         </el-tag>
       </div>
     </div>
@@ -316,14 +317,10 @@ onUnmounted(() => { generation++; focusGeneration++; clearPictures(); });
       <p v-else-if="focusError" class="panel muted" role="status">无法打开指定发布。{{ focusError }}</p>
       <article v-for="post in displayedPosts" :id="`post-${post.id}`" :key="post.id" class="panel post-card">
         <header class="post-header">
-          <span class="avatar post-avatar" aria-hidden="true">
-            <ProtectedImage v-if="post.has_avatar" :path="`/community/authors/${post.author_id}/avatar`" alt="">
-              <template #placeholder>{{ initial(post.author_name) }}</template>
-            </ProtectedImage>
-            <template v-else>{{ initial(post.author_name) }}</template>
-          </span>
+          <CommunityAuthor class="post-avatar" avatar :has-avatar="post.has_avatar"
+            :user-id="post.author_id" :name="post.author_name" @open="emit('open-profile', $event)" />
           <div class="post-byline">
-            <strong>{{ post.author_name }}</strong>
+            <CommunityAuthor :user-id="post.author_id" :name="post.author_name" @open="emit('open-profile', $event)" />
             <time :datetime="post.created_at" class="muted small">{{ new Date(post.created_at).toLocaleString('zh-CN') }}</time>
           </div>
           <el-tag v-if="post.kind === 'blog'" size="small" type="info">博客</el-tag>
@@ -357,7 +354,7 @@ onUnmounted(() => { generation++; focusGeneration++; clearPictures(); });
           <el-button v-if="post.mine" link type="danger" :disabled="pending.has(post.id)" @click="deletePost(post)">删除</el-button>
         </footer>
         <CommentSection v-if="openComments.has(post.id)" :post-id="post.id"
-          @count-change="post.comment_count = $event" />
+          @count-change="post.comment_count = $event" @open-profile="emit('open-profile', $event)" />
       </article>
       <div v-if="feedFailed" class="panel muted">加载失败。<el-button link type="primary" @click="loadPosts()">重新加载</el-button></div>
       <div v-else-if="!loading && !focusLoading && !displayedPosts.length" class="panel muted empty-feed">{{ emptyMessage[feed] }}</div>
@@ -400,7 +397,10 @@ onUnmounted(() => { generation++; focusGeneration++; clearPictures(); });
 
   <el-dialog :model-value="!!blog" :title="blog?.title" width="min(760px, 95vw)" @close="blog = null">
     <template v-if="blog">
-      <p class="muted small">{{ blog.author_name }} · {{ new Date(blog.created_at).toLocaleString('zh-CN') }}</p>
+      <p class="muted small">
+        <CommunityAuthor :user-id="blog.author_id" :name="blog.author_name" @open="emit('open-profile', $event)" />
+        · {{ new Date(blog.created_at).toLocaleString('zh-CN') }}
+      </p>
       <p class="post-body">{{ blog.body }}</p>
       <div v-if="blog.image_ids.length" class="blog-images">
         <ProtectedImage v-for="(id, index) in blog.image_ids" :key="id" :path="imagePath(id)" :alt="`博客配图 ${index + 1}`" />
@@ -428,7 +428,7 @@ onUnmounted(() => { generation++; focusGeneration++; clearPictures(); });
 .post-card { min-width: 0; }
 .post-header { margin-bottom: 14px; }
 .post-avatar { width: 42px; height: 42px; }
-.post-byline { min-width: 0; flex: 1; display: grid; gap: 3px; overflow-wrap: anywhere; }
+.post-byline { min-width: 0; flex: 1; display: grid; justify-items: start; gap: 3px; overflow-wrap: anywhere; }
 .post-card h2 { margin: 0 0 10px; font-size: 20px; overflow-wrap: anywhere; }
 .post-body { margin: 0 0 10px; white-space: pre-wrap; line-height: 1.65; overflow-wrap: anywhere; }
 .post-images { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin: 12px 0; max-width: 550px; }

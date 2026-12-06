@@ -2,15 +2,12 @@
 
 import argparse
 import json
-import os
-import re
-import shutil
 import sys
-import tempfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from algorithm.adapters import ADAPTERS, CLASSES, load, model_adapter, sha256
+from algorithm.adapters import ADAPTERS, CLASSES, model_adapter, sha256
+from algorithm.registration import stage, activate
 
 
 def main():
@@ -24,7 +21,8 @@ def main():
     p.add_argument("--model-dir", type=Path, required=True)
     args = p.parse_args()
     if args.evaluation:
-        e = json.loads(args.evaluation.read_text())["evaluation"]
+        document = json.loads(args.evaluation.read_text())
+        e = document["evaluation"]
         w = e["weight"]
         if e["metadata"]["provenance"] != "real":
             p.error(
@@ -51,70 +49,26 @@ def main():
             "metadata": {"training": train, "classes": list(CLASSES)},
         }
         e = {"model_id": args.model, "weight": w}
+        document = {"schema_version": 1, "weight": {**w, "model_id": args.model}}
     model_id = e["model_id"]
-    if (
-        not re.fullmatch(r"[a-z0-9][a-z0-9_.-]{0,59}", model_id)
-        or model_id.startswith("fixture-")
-        or not re.fullmatch(r"[a-zA-Z0-9_.-]{1,100}", w["id"])
-        or not re.fullmatch(r"[a-zA-Z0-9_.-]{1,80}", w["version"])
-    ):
-        p.error("invalid model/artifact/version identifier")
     try:
-        adapter = model_adapter(model_id, args.adapter or e.get("metadata", {}).get("adapter"))
+        adapter = model_adapter(
+            model_id, args.adapter or e.get("metadata", {}).get("adapter")
+        )
     except ValueError as exc:
         p.error(str(exc))
-    if sha256(args.weights) != w["sha256"]:
-        p.error("checkpoint SHA256 mismatch")
-    model = load(model_id, args.weights, adapter)
-    if list(model.names.values()) != list(CLASSES):
-        p.error("COCO initialization cannot be registered as underwater model")
     root = args.model_dir.resolve()
     root.mkdir(parents=True, exist_ok=True)
-    target = root / (w["id"] + ".pt")
-    if target.exists() and sha256(target) != w["sha256"]:
-        p.error("refuse to overwrite another artifact version")
-    if not target.exists():
-        with tempfile.NamedTemporaryFile(dir=root, delete=False) as tmp:
-            tmp_path = Path(tmp.name)
-        shutil.copyfile(args.weights, tmp_path)
-        os.replace(tmp_path, target)
-    registry = root / "registry.json"
-    doc = (
-        json.loads(registry.read_text())
-        if registry.exists()
-        else {"schema_version": 1, "models": []}
-    )
-    entry = {
-        "model_id": model_id,
-        "adapter": adapter,
-        "weight_version": w["version"],
-        "artifact": target.name,
-        "sha256": w["sha256"],
-        "classes": list(CLASSES),
-        "provenance": "ruod-finetuned",
-    }
-    # Single CLI operator. Stop concurrent registration/import jobs during replacement.
-    doc["models"] = [
-        item for item in doc["models"] if item["model_id"] != e["model_id"]
-    ] + [entry]
-    with tempfile.NamedTemporaryFile(
-        mode="w", encoding="utf-8", dir=root, delete=False
-    ) as tmp:
-        json.dump(doc, tmp, ensure_ascii=False, indent=2)
-        tmp.write("\n")
-        tmp_path = Path(tmp.name)
-    os.replace(tmp_path, registry)
-    bundle = root / (w["id"] + ".weight.json")
-    bundle.write_text(
-        json.dumps(
-            {"schema_version": 1, "weight": {**w, "model_id": e["model_id"]}},
-            ensure_ascii=False,
-            indent=2,
-        )
-        + "\n"
-    )
-    print(registry)
-    print("Weight metadata import bundle:", bundle)
+    # Single offline CLI operator; do not run alongside registration/import jobs.
+    # Share the same validated publication and immutable history as the admin UI.
+    try:
+        with args.weights.open("rb") as stream:
+            checked = stage(root, stream, document, model_id, adapter)
+        activate(root, checked["stage_id"])
+    except (ValueError, KeyError, TypeError, AttributeError, OSError) as exc:
+        p.error(str(exc))
+    print(root / "registry.json")
+    print("Weight metadata import bundle:", root / (w["id"] + ".weight.json"))
 
 
 if __name__ == "__main__":

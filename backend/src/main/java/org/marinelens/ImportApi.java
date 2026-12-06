@@ -45,6 +45,10 @@ class ImportApi {
             supplied.getBytes(java.nio.charset.StandardCharsets.UTF_8)),
         403,
         "导入凭据无效");
+    return registerWeightDocument(b);
+  }
+
+  Map<String, Object> registerWeightDocument(Map<String, Object> b) {
     try {
       require(
           b.get("schema_version") instanceof Number
@@ -102,6 +106,8 @@ class ImportApi {
           });
     } catch (ClassCastException | NullPointerException e) {
       throw new ApiError(400, "权重字段缺失或类型错误");
+    } catch (org.springframework.dao.DuplicateKeyException e) {
+      throw new ApiError(409, "权重编号或模型版本已绑定其他身份");
     }
   }
 
@@ -124,19 +130,67 @@ class ImportApi {
             supplied.getBytes(java.nio.charset.StandardCharsets.UTF_8)),
         403,
         "导入凭据无效");
-    require(
-        b.get("schema_version") instanceof Number
-            && ((Number) b.get("schema_version")).intValue() == 1,
-        400,
-        "导入格式版本无效");
+    return registerEvaluationDocument(b);
+  }
+
+  Map<String, Object> registerEvaluationDocument(Map<String, Object> b) {
     try {
       return s.tx.execute(tx -> doImport(b));
     } catch (ClassCastException | NullPointerException e) {
       throw new ApiError(400, "导入字段缺失或类型错误");
+    } catch (org.springframework.dao.DuplicateKeyException e) {
+      throw new ApiError(409, "评测、权重或数据版本身份冲突，请核对版本编号");
     }
   }
 
+  /** Validate structure before uploading or loading a checkpoint; no DB writes here. */
+  void validateEvaluationDocument(Map<String, Object> b) {
+    require(
+        b != null
+            && b.get("schema_version") instanceof Number
+            && number(b.get("schema_version")) == 1,
+        400,
+        "导入格式版本无效");
+    var evaluation = objectField(b, "evaluation");
+    requiredString(evaluation, "id", 100);
+    requiredString(evaluation, "model_id", 60);
+    var weight = objectField(evaluation, "weight");
+    requiredString(weight, "id", 100);
+    requiredString(weight, "version", 80);
+    requiredString(weight, "sha256", 64);
+    objectField(weight, "metadata");
+    var dataset = objectField(evaluation, "dataset");
+    requiredString(dataset, "id", 100);
+    requiredString(dataset, "name", 100);
+    requiredString(dataset, "fingerprint", 64);
+    objectField(dataset, "metadata");
+    var protocol = objectField(evaluation, "protocol");
+    requiredString(protocol, "id", 100);
+    objectField(protocol, "definition");
+    var metrics = objectField(evaluation, "metrics");
+    objectField(metrics, "per_class_ap");
+    if (metrics.containsKey("missing_reasons")) objectField(metrics, "missing_reasons");
+    var metadata = objectField(evaluation, "metadata");
+    requiredString(metadata, "provenance", 40);
+    objectField(metadata, "timing_conditions");
+  }
+
+  private static Map<String, Object> objectField(Map<String, Object> parent, String field) {
+    require(parent.get(field) instanceof Map, 400, "评测字段 " + field + " 缺失或必须为对象");
+    return (Map<String, Object>) parent.get(field);
+  }
+
+  private static String requiredString(Map<String, Object> parent, String field, int max) {
+    Object value = parent.get(field);
+    require(
+        value instanceof String && !((String) value).isBlank() && ((String) value).length() <= max,
+        400,
+        "评测字段 " + field + " 缺失、类型错误或长度超限");
+    return (String) value;
+  }
+
   Map<String, Object> doImport(Map<String, Object> b) {
+    validateEvaluationDocument(b);
     var e = (Map<String, Object>) b.get("evaluation");
     var weight = (Map<String, Object>) e.get("weight");
     var data = (Map<String, Object>) e.get("dataset");
@@ -204,16 +258,28 @@ class ImportApi {
               && weight.get("sha256").equals(oldW.get(0).get("sha256")),
           409,
           "权重身份冲突");
+    var version =
+        s.db.queryForList(
+            "SELECT id,sha256 FROM weights WHERE model_id=? AND version=?",
+            mid,
+            weight.get("version"));
+    require(
+        version.isEmpty()
+            || wid.equals(version.get(0).get("id"))
+                && weight.get("sha256").equals(version.get(0).get("sha256")),
+        409,
+        "该模型权重版本已绑定其他身份");
     var oldD = s.db.queryForList("SELECT * FROM dataset_versions WHERE id=?", did);
     if (!oldD.isEmpty())
       require(data.get("fingerprint").equals(oldD.get(0).get("fingerprint")), 409, "数据指纹冲突");
-    s.db.update(
-        "INSERT IGNORE INTO weights(id,model_id,version,sha256,metadata) VALUES(?,?,?,?,?)",
-        wid,
-        mid,
-        weight.get("version"),
-        weight.get("sha256"),
-        canonical(weight.get("metadata")));
+    if (oldW.isEmpty())
+      s.db.update(
+          "INSERT INTO weights(id,model_id,version,sha256,metadata) VALUES(?,?,?,?,?)",
+          wid,
+          mid,
+          weight.get("version"),
+          weight.get("sha256"),
+          canonical(weight.get("metadata")));
     s.db.update(
         "INSERT IGNORE INTO dataset_versions VALUES(?,?,?,?)",
         did,

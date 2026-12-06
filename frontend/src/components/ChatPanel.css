@@ -522,13 +522,7 @@
 }
 
 .chat-empty h3 {
-  margin: 0 0 6px;
-}
-
-.chat-empty p {
   margin: 0;
-  color: var(--chat-muted);
-  font-size: 13px;
 }
 
 .ml-chat button:focus-visible,

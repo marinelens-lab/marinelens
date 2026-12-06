@@ -11,8 +11,15 @@ from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, UploadF
 from PIL import Image, UnidentifiedImageError
 
 from algorithm.adapters import (
-    CLASSES, MODELS, environment, load, model_adapter, predict, sha256,
+    CLASSES,
+    MODELS,
+    environment,
+    load,
+    model_adapter,
+    predict,
+    sha256,
 )
+from algorithm import registration
 
 app = FastAPI(title="MarineLens algorithm", version="0.1.0")
 LOCK = threading.Lock()  # One controlled inference at a time per process.
@@ -31,10 +38,18 @@ def authorized(x_internal_token: str = Header(default="")):
         raise HTTPException(403, "invalid internal token")
 
 
-def entries():
+def entries(include_history=False):
     try:
         document = json.loads(MANIFEST.read_text())
-        return document["models"]
+        active = document["models"]
+        history = document.get("artifacts", []) if include_history else []
+        if (
+            not isinstance(active, list)
+            or not isinstance(history, list)
+            or not all(isinstance(e, dict) for e in [*active, *history])
+        ):
+            raise ValueError("invalid registry entries")
+        return [*active, *history]
     except FileNotFoundError:
         return []
     except (ValueError, KeyError, TypeError):
@@ -55,7 +70,10 @@ def state(entry):
         path = (MODEL_DIR / entry["artifact"]).resolve()
         if not path.is_relative_to(MODEL_DIR) or not path.is_file():
             raise ValueError("weight file missing or outside model directory")
-        if entry.get("classes") != list(CLASSES) or entry.get("provenance") != "ruod-finetuned":
+        if (
+            entry.get("classes") != list(CLASSES)
+            or entry.get("provenance") != "ruod-finetuned"
+        ):
             raise ValueError("expected registered RUOD ten-class fine-tuned model")
         adapter = model_adapter(entry["model_id"], entry.get("adapter"))
         signature = (
@@ -88,6 +106,13 @@ def health():
 def models():
     result = []
     configured = {e["model_id"]: e for e in entries()}
+    versions = {}
+    for entry in entries(include_history=True):
+        key = (entry.get("model_id"), entry.get("weight_version"))
+        if key not in versions:
+            version = state(entry)
+            version.pop("path", None)
+            versions[key] = version
     for mid in dict.fromkeys((*MODELS, *configured)):
         item = (
             state(configured[mid])
@@ -95,6 +120,9 @@ def models():
             else {"model_id": mid, "ready": False, "reason": "待训练：未注册 RUOD 权重"}
         )
         item.pop("path", None)
+        item["available_versions"] = [
+            v for (model_id, _), v in versions.items() if model_id == mid
+        ]
         result.append(item)
     if TEST_MODE:
         result.extend(
@@ -105,6 +133,14 @@ def models():
                 "ready": True,
                 "provenance": "fixture",
                 "adapter": "fixture",
+                "available_versions": [
+                    {
+                        "weight_version": "fixture-1",
+                        "sha256": "0" * 64,
+                        "ready": True,
+                        "adapter": "fixture",
+                    }
+                ],
             }
             for mid in ("fixture-a", "fixture-b", "fixture-fail")
         )
@@ -159,7 +195,7 @@ def infer(
             match = next(
                 (
                     e
-                    for e in entries()
+                    for e in entries(include_history=True)
                     if e.get("model_id") == model_id
                     and e.get("weight_version") == weight_version
                 ),
@@ -207,3 +243,43 @@ def infer(
             "note": "Live task processing time, not an offline leaderboard benchmark",
         },
     }
+
+
+@app.post("/v1/weights/validate", dependencies=[Depends(authorized)])
+def validate_weight(
+    model_id: str = Form(...),
+    adapter: str = Form(...),
+    proof: str = Form(...),
+    file: UploadFile = File(...),
+):
+    if len(proof.encode()) > 2 * 1024 * 1024:
+        raise HTTPException(413, "元数据不能超过2MB")
+    try:
+        with LOCK:
+            return registration.stage(
+                MODEL_DIR, file.file, json.loads(proof), model_id, adapter
+            )
+    except (
+        ValueError,
+        KeyError,
+        TypeError,
+        AttributeError,
+        IndexError,
+        OSError,
+        RuntimeError,
+    ) as exc:
+        raise HTTPException(400, "权重校验失败：" + str(exc)[:400])
+
+
+@app.post("/v1/weights/activate", dependencies=[Depends(authorized)])
+def activate_weight(body: dict):
+    try:
+        with LOCK:
+            result = registration.activate(
+                MODEL_DIR, str(body.get("stage_id", "")), MANIFEST
+            )
+            _cache.clear()
+            _verified.clear()
+            return result
+    except (ValueError, KeyError, TypeError, OSError) as exc:
+        raise HTTPException(400, "权重启用失败：" + str(exc)[:400])

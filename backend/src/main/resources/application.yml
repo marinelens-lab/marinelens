@@ -8,10 +8,23 @@ spring:
     password: ${DB_PASSWORD:local-development-only}
     hikari:
       maximum-pool-size: 5
+  mail:
+    host: ${ML_EMAIL_SMTP_HOST:smtp.qq.com}
+    port: ${ML_EMAIL_SMTP_PORT:465}
+    username: ${ML_EMAIL_SMTP_USERNAME:}
+    password: ${ML_EMAIL_SMTP_PASSWORD:}
+    default-encoding: UTF-8
+    properties:
+      "[mail.smtp.auth]": true
+      "[mail.smtp.ssl.enable]": true
+      "[mail.smtp.ssl.checkserveridentity]": true
+      "[mail.smtp.connectiontimeout]": 5000
+      "[mail.smtp.timeout]": 8000
+      "[mail.smtp.writetimeout]": 8000
   servlet:
     multipart:
-      max-file-size: 12MB
-      max-request-size: 130MB
+      max-file-size: 128MB
+      max-request-size: 160MB
   jackson:
     time-zone: UTC
 app:
@@ -25,6 +38,8 @@ app:
     api-key: ${ML_CHAT_AI_API_KEY:}
     base-url: ${ML_CHAT_AI_BASE_URL:https://api.deepseek.com}
     model: ${ML_CHAT_AI_MODEL:deepseek-chat}
+  verification-email:
+    test-mode: ${ML_EMAIL_TEST_MODE:${app.test-mode}}
   test-mode: ${TEST_MODE:false}
   queue-enabled: ${QUEUE_ENABLED:true}
   task-timeout-seconds: ${TASK_TIMEOUT_SECONDS:180}

@@ -84,15 +84,33 @@ RUOD 包含海参、海胆、扇贝、海星、鱼类、珊瑚、潜水员、乌
 bash scripts/start_local.sh
 ```
 
-访问 `http://localhost:5173`，自行注册账户。当前机器已安装三份正式权重，默认CPU识别，不依赖云服务器在线。`Ctrl+C` 停止脚本启动的服务。
+也可以在 Windows 的仓库根目录运行 `start.cmd` 启动已配置的 WSL 开发环境。
+
+访问 `http://localhost:5173`，自行注册账户。安装正式权重后，默认使用本机 CPU 推理。`Ctrl+C` 停止脚本启动的服务。
 
 数据库连接、Java/Python 路径、算法地址、内部凭据、存储目录和设备配置见 [`.env.example`](.env.example)。数据集、权重、上传文件和真实密钥不提交 Git；少量审计日志与测试截图保存在 `docs/` 供验收追溯。
+
+### 注册与邮箱绑定
+
+注册时填写邮箱并输入收到的 6 位验证码。一个邮箱只能绑定一个账号。已登录用户可在「个人主页 → 编辑资料」绑定邮箱或换绑，验证码发到新邮箱。手机号可以在个人资料里填写或清空，作为仅本人可见的联系方式。
+
+后端通过 SMTP 发送验证码，有效期 5 分钟。QQ 邮箱默认使用 `smtp.qq.com:465` 和 SSL/TLS。在本地 `.env` 中填写完整的发件邮箱 `ML_EMAIL_SMTP_USERNAME` 和 SMTP 授权码 `ML_EMAIL_SMTP_PASSWORD`，然后重启后端。其他支持 SMTPS 的邮箱可配置 `ML_EMAIL_SMTP_HOST` 和 `ML_EMAIL_SMTP_PORT`。 [QQ 邮箱授权码说明](https://help.mail.qq.com/detail/106/985)
+
+### 获取正式模型权重
+
+GitHub Release `ruod-weights-v1` 发布附件后，在仓库根目录运行以下命令，即可下载并校验三份正式权重。Linux 和 macOS 可用 `python3`。
+
+```bash
+python scripts/download_weights.py
+```
+
+首次使用新数据库时，启动后端后追加 `--import-evaluations`，登记权重和评测记录。 [权重下载说明](docs/模型权重下载.md)
 
 ### 管理后台
 
 首次创建管理员时，在后端启动环境中设置 `MARINELENS_ADMIN_USERNAME` 和 `MARINELENS_ADMIN_PASSWORD`，使用尚未注册的用户名。管理员登录后可在「管理后台」管理账号、编辑公开联系方式、回复用户在 ML Chat 发来的消息，以及新增、编辑、下架和恢复模型。下架模型会移出模型库和新任务选项，历史任务和评测仍可查看。
 
-新增模型支持 YOLO 和 RT-DETR 适配器。登记该模型对应的 RUOD 十类权重时，向 `scripts/register_weight.py` 传入同一模型编号和 `--adapter YOLO` 或 `--adapter RTDETR`，再按原流程导入权重元数据。[权重接入流程](docs/GPU服务器交接.md)
+新增模型支持 YOLO 和 RT-DETR 适配器。管理员可在「模型管理」上传可信的 RUOD 十类正式权重与对应 JSON，核对文件指纹、目标类别和试推理结果，再查看登记状态。离线环境也可以使用 `scripts/register_weight.py`，模型编号与适配器须与目录一致。[权重接入流程](docs/GPU服务器交接.md)
 
 ### ML Chat 与 AI 助手
 

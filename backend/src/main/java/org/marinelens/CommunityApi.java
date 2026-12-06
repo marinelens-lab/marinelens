@@ -44,7 +44,6 @@ class CommunityApi {
       @RequestParam(defaultValue = "recommended") String feed,
       @RequestParam(defaultValue = "all") String kind,
       @RequestParam(defaultValue = "1") int page) {
-    require(page >= 1 && ("all".equals(kind) || POST_KINDS.contains(kind)), 400, "无效的社区筛选条件");
     String viewer = uid(request);
     var args = new ArrayList<Object>(List.of(viewer, viewer, viewer, viewer));
     String scope = switch (feed) {
@@ -53,14 +52,28 @@ class CommunityApi {
       case "mine" -> { args.add(viewer); yield " AND p.author_id=?"; }
       default -> throw new ApiError(400, "无效的动态列表");
     };
+    String ranking = "recommended".equals(feed)
+        ? "(p.created_at >= CURRENT_TIMESTAMP() - INTERVAL 7 DAY) DESC,like_count DESC,"
+        : "";
+    return postPage(args, scope, kind, ranking, page);
+  }
+
+  @GetMapping("/users/{id}/posts")
+  Map<String, Object> authorPosts(HttpServletRequest request, @PathVariable String id,
+      @RequestParam(defaultValue = "all") String kind,
+      @RequestParam(defaultValue = "1") int page) {
+    String viewer = uid(request);
+    return postPage(new ArrayList<>(List.of(viewer, viewer, viewer, viewer, id)),
+        " AND p.author_id=?", kind, "", page);
+  }
+
+  private Map<String, Object> postPage(List<Object> args, String scope, String kind, String ranking, int page) {
+    require(page >= 1 && ("all".equals(kind) || POST_KINDS.contains(kind)), 400, "无效的社区筛选条件");
     String type = "";
     if (!"all".equals(kind)) {
       type = " AND p.kind=?";
       args.add(kind);
     }
-    String ranking = "recommended".equals(feed)
-        ? "(p.created_at >= CURRENT_TIMESTAMP() - INTERVAL 7 DAY) DESC,like_count DESC,"
-        : "";
     args.add(PAGE_SIZE + 1);
     args.add((long) (page - 1) * PAGE_SIZE);
     var rows = s.db.queryForList(
@@ -131,12 +144,11 @@ class CommunityApi {
     return png(rows.get(0));
   }
 
-  @GetMapping("/authors/{id}/avatar")
+  @GetMapping({"/authors/{id}/avatar", "/users/{id}/avatar"})
   ResponseEntity<byte[]> authorAvatar(@PathVariable String id) {
     var rows = s.db.query("""
         SELECT up.avatar FROM user_profiles up JOIN users u ON u.id=up.user_id
         WHERE u.id=? AND u.enabled=TRUE AND up.avatar IS NOT NULL
-          AND EXISTS (SELECT 1 FROM community_posts WHERE author_id=u.id)
         """, (row, index) -> row.getBytes("avatar"), id);
     require(!rows.isEmpty(), 404, "社区头像不可用");
     return png(rows.get(0));
@@ -153,19 +165,33 @@ class CommunityApi {
   }
 
   @PutMapping("/follows/{id}")
-  Map<String, Boolean> follow(HttpServletRequest request, @PathVariable String id) {
+  Map<String, Object> follow(HttpServletRequest request, @PathVariable String id) {
     String viewer = uid(request);
-    require(!viewer.equalsIgnoreCase(id), 400, "不能关注自己");
-    require(!s.db.queryForList("SELECT id FROM users WHERE id=? AND enabled=TRUE", id).isEmpty(),
-        404, "用户不存在或不可用");
-    s.db.update("INSERT IGNORE INTO community_follows(follower_id,followed_id) VALUES(?,?)", viewer, id);
-    return Map.of("following", true);
+    return s.tx.execute(tx -> {
+      var targets = s.db.queryForList("SELECT id FROM users WHERE id=? AND enabled=TRUE FOR SHARE",
+          String.class, id);
+      require(!targets.isEmpty(), 404, "用户不存在或不可用");
+      String target = targets.get(0);
+      require(!viewer.equals(target), 400, "不能关注自己");
+      s.db.update("INSERT IGNORE INTO community_follows(follower_id,followed_id) VALUES(?,?)", viewer, target);
+      return followStatus(target, true);
+    });
   }
 
   @DeleteMapping("/follows/{id}")
-  Map<String, Boolean> unfollow(HttpServletRequest request, @PathVariable String id) {
-    s.db.update("DELETE FROM community_follows WHERE follower_id=? AND followed_id=?", uid(request), id);
-    return Map.of("following", false);
+  Map<String, Object> unfollow(HttpServletRequest request, @PathVariable String id) {
+    return s.tx.execute(tx -> {
+      s.db.update("DELETE FROM community_follows WHERE follower_id=? AND followed_id=?", uid(request), id);
+      return followStatus(id, false);
+    });
+  }
+
+  private Map<String, Object> followStatus(String id, boolean following) {
+    long followers = s.db.queryForObject("""
+        SELECT COUNT(*) FROM community_follows f JOIN users follower ON follower.id=f.follower_id
+        WHERE f.followed_id=? AND follower.enabled=TRUE
+        """, Long.class, id);
+    return Map.of("following", following, "followers", followers);
   }
 
   @PutMapping("/posts/{id}/like")

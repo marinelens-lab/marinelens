@@ -138,13 +138,6 @@ function timeLabel(value: string, short = false) {
   return short ? shortDate.format(date) : fullTime.format(date);
 }
 
-function preview(contact: ChatContact) {
-  if (contact.lastMessage) return contact.lastMessage;
-  if (contact.kind === "ADMIN") return "咨询与问题反馈";
-  if (contact.kind === "AI") return "提问或了解 MarineLens";
-  return "暂无消息";
-}
-
 function chooseContact(id: string) {
   sidebar.value = "contacts";
   if (activeId.value === id) return;
@@ -654,8 +647,8 @@ async function copyContact(value: string) {
                   >{{ timeLabel(contact.lastMessageAt, true) }}</time
                 >
               </span>
-              <span class="chat-contact-row">
-                <span class="chat-preview">{{ preview(contact) }}</span>
+              <span v-if="contact.lastMessage || contact.unreadCount" class="chat-contact-row">
+                <span v-if="contact.lastMessage" class="chat-preview">{{ contact.lastMessage }}</span>
                 <span v-if="contact.unreadCount" class="chat-count">{{
                   contact.unreadCount > 99 ? "99+" : contact.unreadCount
                 }}</span>
@@ -684,7 +677,7 @@ async function copyContact(value: string) {
               />
               <div class="chat-identity">
                 <strong>{{ request.name }}</strong
-                ><small>@{{ request.username }}</small>
+                ><small v-if="request.name !== request.username">@{{ request.username }}</small>
               </div>
             </div>
             <div class="chat-request-actions">
@@ -719,7 +712,7 @@ async function copyContact(value: string) {
               />
               <div class="chat-identity">
                 <strong>{{ request.name }}</strong
-                ><small>@{{ request.username }}</small>
+                ><small v-if="request.name !== request.username">@{{ request.username }}</small>
               </div>
               <span class="chat-label">待确认</span>
             </div>
@@ -746,7 +739,7 @@ async function copyContact(value: string) {
         />
         <div class="chat-identity">
           <strong>{{ active.name }}</strong>
-          <small v-if="active.username">@{{ active.username }}</small>
+          <small v-if="active.username && active.name !== active.username">@{{ active.username }}</small>
         </div>
         <span v-if="active.fixed" class="chat-label">固定联系人</span>
         <button
@@ -795,7 +788,7 @@ async function copyContact(value: string) {
           </button>
         </div>
         <p v-if="ready && !messages.length" class="chat-history-note">
-          {{ support ? "该用户尚无消息。" : "发送第一条消息，开始聊天。" }}
+          暂无消息。
         </p>
         <div class="chat-messages" role="log" aria-label="消息">
           <article
@@ -860,13 +853,6 @@ async function copyContact(value: string) {
         ><ChatIcon :name="support ? 'admin' : 'chat'"
       /></span>
       <h3>{{ support ? "选择一条用户会话" : "选择一位联系人" }}</h3>
-      <p>
-        {{
-          support
-            ? "查看咨询记录并回复用户。"
-            : "点击左侧的联系人，查看消息或开始聊天。"
-        }}
-      </p>
     </div>
   </section>
 
@@ -920,7 +906,7 @@ async function copyContact(value: string) {
         />
         <div class="chat-identity">
           <strong>{{ user.name }}</strong>
-          <small>@{{ user.username }}</small>
+          <small v-if="user.name !== user.username">@{{ user.username }}</small>
         </div>
         <el-button
           v-if="user.relationship === 'NONE'"

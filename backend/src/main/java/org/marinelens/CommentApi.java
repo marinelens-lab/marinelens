@@ -9,6 +9,8 @@ import jakarta.servlet.http.HttpServletRequest;
 import java.util.*;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import org.springframework.http.CacheControl;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
 /**
@@ -28,6 +30,7 @@ class CommentApi {
         (SELECT COUNT(*) FROM community_likes WHERE post_id=p.id) AS like_count,
         (SELECT COUNT(*) FROM community_comments c JOIN users cu ON cu.id=c.author_id
           WHERE c.post_id=p.id AND c.deleted=FALSE AND cu.enabled=TRUE) AS comment_count,
+        (SELECT COUNT(*) FROM community_favorites WHERE post_id=p.id) AS favorite_count,
         (SELECT COUNT(*) FROM community_views WHERE post_id=p.id) AS view_count
       FROM community_posts p JOIN users u ON u.id=p.author_id
       LEFT JOIN user_profiles up ON up.user_id=u.id
@@ -216,20 +219,31 @@ class CommentApi {
   // ---------------------------------------------------------------- 个人主页统计
 
   @GetMapping("/users/{id}/stats")
-  Map<String, Object> stats(@PathVariable String id) {
-    var rows = s.db.queryForList("""
+  ResponseEntity<Map<String, Object>> stats(HttpServletRequest request, @PathVariable String id) {
+    var rows = s.db.query("""
         SELECT
+          EXISTS(SELECT 1 FROM community_follows f WHERE f.follower_id=? AND f.followed_id=u.id) AS viewer_follows,
           (SELECT COUNT(*) FROM community_follows f JOIN users followed ON followed.id=f.followed_id
             WHERE f.follower_id=u.id AND followed.enabled=TRUE) AS following,
           (SELECT COUNT(*) FROM community_follows f JOIN users follower ON follower.id=f.follower_id
             WHERE f.followed_id=u.id AND follower.enabled=TRUE) AS followers,
           (SELECT COUNT(*) FROM community_posts p WHERE p.author_id=u.id) AS posts,
           (SELECT COUNT(*) FROM community_views v
-            JOIN community_posts p ON p.id=v.post_id WHERE p.author_id=u.id) AS views
+            JOIN community_posts p ON p.id=v.post_id WHERE p.author_id=u.id) AS views,
+          (SELECT COUNT(*) FROM community_likes l JOIN community_posts p ON p.id=l.post_id
+            WHERE p.author_id=u.id AND l.user_id<>u.id)
+          + (SELECT COUNT(*) FROM community_comment_likes l
+            JOIN community_comments c ON c.id=l.comment_id
+            JOIN community_posts p ON p.id=c.post_id
+            JOIN users post_author ON post_author.id=p.author_id AND post_author.enabled=TRUE
+            WHERE c.author_id=u.id AND c.deleted=FALSE AND l.user_id<>u.id) AS likes_received
         FROM users u WHERE u.id=? AND u.enabled=TRUE
-        """, id);
+        """, (row, index) -> Map.<String, Object>of(
+            "following", row.getLong("following"), "followers", row.getLong("followers"),
+            "viewer_follows", row.getBoolean("viewer_follows"), "posts", row.getLong("posts"),
+            "views", row.getLong("views"), "likes_received", row.getLong("likes_received")), uid(request), id);
     require(!rows.isEmpty(), 404, "用户不存在或不可用");
-    return rows.get(0);
+    return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(rows.get(0));
   }
 
   // ---------------------------------------------------------------- 内部

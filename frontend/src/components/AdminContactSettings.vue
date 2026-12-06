@@ -51,8 +51,7 @@ onMounted(load);
   >
     <h2 id="admin-contact-heading">公开联系方式</h2>
     <p class="muted">
-      用户可以在 ML Chat
-      的「管理员」会话中查看这些信息。清空下方三个号码即可隐藏公开联系信息。
+      清空三个号码并保存，可隐藏公开联系方式。
     </p>
     <el-form
       v-if="ready"

@@ -70,36 +70,83 @@ class ModelApi {
     return null;
   }
 
+  /** Resolve a task's pinned artifact independently of the default for new tasks. */
+  Map<String, Object> availableWeight(String modelId, String weightId) {
+    var rows =
+        s.db.queryForList(
+            "SELECT w.*,m.adapter FROM weights w JOIN models m ON m.id=w.model_id"
+                + " WHERE w.id=? AND w.model_id=? AND m.active=TRUE",
+            weightId,
+            modelId);
+    if (rows.isEmpty()) return null;
+    var weight = rows.get(0);
+    for (var model : runtime()) {
+      if (!modelId.equals(model.get("model_id"))) continue;
+      var versions = new ArrayList<Map<?, ?>>();
+      if (model.get("available_versions") instanceof List<?> available)
+        for (Object item : available) if (item instanceof Map<?, ?> version) versions.add(version);
+      versions.add(model); // Older services expose only the current artifact.
+      for (var version : versions)
+        if (Boolean.TRUE.equals(version.get("ready"))
+            && weight.get("version").equals(version.get("weight_version"))
+            && weight.get("sha256").equals(version.get("sha256"))
+            && weight.get("adapter").equals(version.get("adapter"))) return weight;
+    }
+    return null;
+  }
+
   @GetMapping("/models")
   List<Map<String, Object>> models() {
+    return summaries(false);
+  }
+
+  List<Map<String, Object>> summaries(boolean includeInactive) {
     var runtime = runtime();
-    var rows = s.db.queryForList("SELECT * FROM models WHERE active=TRUE ORDER BY id");
+    var rows =
+        s.db.queryForList(
+            "SELECT * FROM models "
+                + (includeInactive ? "" : "WHERE active=TRUE ")
+                + "ORDER BY id");
     for (var row : rows) {
       String id = row.get("id").toString();
       var weights =
           s.db.queryForList("SELECT * FROM weights WHERE model_id=? ORDER BY created_at DESC", id);
       for (var w : weights) w.put("metadata", obj(w.get("metadata")));
       var active = activeWeight(id, runtime);
-      String state =
-          weights.isEmpty()
-              ? "待训练"
-              : active == null
-                  ? (s.db.queryForObject(
-                              "SELECT COUNT(*) FROM evaluations e JOIN weights w ON"
-                                  + " w.id=e.weight_id WHERE w.model_id=?",
-                              Integer.class,
-                              id)
-                          == 0
-                      ? "待评测"
-                      : "服务或权重未就绪")
-                  : s.db.queryForObject(
-                              "SELECT COUNT(*) FROM evaluations WHERE weight_id=?",
-                              Integer.class,
-                              active.get("id"))
-                          == 0
-                      ? "待评测"
-                      : "可用";
-      row.put("state", state);
+      var service =
+          runtime.stream()
+              .filter(m -> id.equals(m.get("model_id")))
+              .findFirst()
+              .orElse(Map.of("ready", false, "reason", "算法服务未连接或尚未注册此模型"));
+      boolean listed = Boolean.TRUE.equals(row.get("active"));
+      String reason =
+          !listed
+              ? "模型已下架，新任务不可选"
+              : active != null
+                  ? ""
+                  : weights.isEmpty()
+                      ? "尚未登记正式权重"
+                      : !Boolean.TRUE.equals(service.get("ready"))
+                          ? Objects.toString(service.get("reason"), "服务或权重未就绪")
+                          : "算法服务与数据库的权重版本、指纹或适配器不一致";
+      Object candidate =
+          active != null ? active.get("id") : weights.isEmpty() ? null : weights.get(0).get("id");
+      boolean evaluated =
+          candidate != null
+              && s.db.queryForObject(
+                      "SELECT COUNT(*) FROM evaluations WHERE weight_id=?",
+                      Integer.class,
+                      candidate)
+                  > 0;
+      row.put("evaluation_status", evaluated ? "已评测" : "待评测");
+      row.put("readiness_reason", reason);
+      row.put(
+          "state",
+          !listed
+              ? "已下架"
+              : active != null
+                  ? evaluated ? "可用" : "待评测"
+                  : weights.isEmpty() ? "待登记权重" : "服务或权重未就绪");
       row.put("can_infer", active != null);
       row.put("active_weight", active);
       row.put("weights", weights);
@@ -117,8 +164,11 @@ class ModelApi {
   @GetMapping("/models/{id}")
   Map<String, Object> detail(@PathVariable String id) {
     model(id);
-    var row = models().stream().filter(m -> id.equals(m.get("id"))).findFirst()
-        .orElseThrow(() -> new ApiError(404, "模型不存在或已下架"));
+    var row =
+        models().stream()
+            .filter(m -> id.equals(m.get("id")))
+            .findFirst()
+            .orElseThrow(() -> new ApiError(404, "模型不存在或已下架"));
     var evals =
         s.db.queryForList(
             "SELECT e.*,d.name dataset_name,d.fingerprint,p.definition FROM evaluations e JOIN"
@@ -137,8 +187,18 @@ class ModelApi {
 
   @GetMapping("/leaderboards")
   List<Map<String, Object>> boards() {
-    return s.db.queryForList(
-        "SELECT id,cohort,created_at FROM leaderboards ORDER BY created_at DESC,id DESC");
+    var rows =
+        s.db.queryForList(
+            "SELECT id,cohort,created_at,snapshot FROM leaderboards ORDER BY created_at DESC,id"
+                + " DESC");
+    for (var row : rows) {
+      var snapshot = obj(row.remove("snapshot"));
+      var context = (Map<String, Object>) snapshot.get("context");
+      var dataset = (Map<String, Object>) context.get("dataset");
+      row.put("dataset_name", dataset.get("name"));
+      row.put("member_count", ((List<?>) snapshot.get("members")).size());
+    }
+    return rows;
   }
 
   @PostMapping("/leaderboards/{id}/rank")

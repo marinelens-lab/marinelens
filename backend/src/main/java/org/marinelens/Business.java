@@ -271,15 +271,23 @@ class Business {
         byte[] data = f.getBytes();
         var decoded = decodeUpload(data, f.getContentType());
         String image = id(), storage = image + (decoded.format().equals("jpeg") ? ".jpg" : ".png");
-        String name = Path.of(Objects.toString(f.getOriginalFilename(), "image").replace('\\', '/'))
-            .getFileName().toString();
+        String name =
+            Path.of(Objects.toString(f.getOriginalFilename(), "image").replace('\\', '/'))
+                .getFileName()
+                .toString();
         require(name.length() <= 255, 400, "文件名过长");
         Files.write(s.files.resolve(storage), data);
         try {
           s.db.update(
               "INSERT INTO images(id,survey_id,original_name,storage_name,width,height,sha256)"
                   + " VALUES(?,?,?,?,?,?,?)",
-              image, id, name, storage, decoded.pixels().getWidth(), decoded.pixels().getHeight(), hash(data));
+              image,
+              id,
+              name,
+              storage,
+              decoded.pixels().getWidth(),
+              decoded.pixels().getHeight(),
+              hash(data));
         } catch (RuntimeException e) {
           Files.deleteIfExists(s.files.resolve(storage));
           throw e;
@@ -334,6 +342,22 @@ class Business {
             && modelIds.stream().allMatch(v -> v instanceof String && v.toString().length() <= 60),
         400,
         "图片或模型编号无效");
+    Map<?, ?> expectedWeights = null;
+    if (b.containsKey("expected_weights")) {
+      require(b.get("expected_weights") instanceof Map, 400, "expected_weights必须为对象");
+      expectedWeights = (Map<?, ?>) b.get("expected_weights");
+      for (Object model : modelIds) {
+        require(expectedWeights.get(model) instanceof Map, 400, "每个所选模型都需要明确的权重版本和指纹");
+        var expected = (Map<?, ?>) expectedWeights.get(model);
+        require(
+            expected.get("version") instanceof String
+                && ((String) expected.get("version")).matches("[a-zA-Z0-9_.-]{1,80}")
+                && expected.get("sha256") instanceof String
+                && ((String) expected.get("sha256")).matches("[0-9a-f]{64}"),
+            400,
+            "预期权重版本或SHA256格式无效");
+      }
+    }
     require(b.get("confidence") == null || b.get("confidence") instanceof Number, 400, "置信度必须是数字");
     double conf = b.get("confidence") == null ? .25 : number(b.get("confidence"));
     require(Double.isFinite(conf) && conf >= 0 && conf <= 1, 400, "置信度无效");
@@ -345,28 +369,48 @@ class Business {
           s.ownImage(image.toString(), uid(r));
           String modelId = models.model(model.toString()).get("id").toString();
           var weight = models.activeWeight(modelId);
+          if (expectedWeights != null) {
+            var expected = (Map<?, ?>) expectedWeights.get(modelId);
+            require(
+                weight != null
+                    && expected.get("version").equals(weight.get("version"))
+                    && expected.get("sha256").equals(weight.get("sha256")),
+                409,
+                "所选评测或模型的权重版本已变化或不可用，请刷新并重新选择；未创建识别任务");
+          }
           String task = id();
           String status = weight == null ? "FAILED" : "QUEUED",
               error = weight == null ? "模型待训练或算法服务尚未加载对应权重" : null;
-          int created = s.db.update(
-              "INSERT INTO"
-                  + " tasks(id,batch_id,user_id,image_id,model_id,weight_id,weight_version,status,error,parameters)"
-                  + " SELECT ?,?,?,?,id,?,?,?,?,? FROM models WHERE id=? AND active=TRUE",
-              task,
-              batch,
-              uid(r),
-              image,
-              weight == null ? null : weight.get("id"),
-              weight == null ? null : weight.get("version"),
-              status,
-              error,
-              json(Map.of("confidence", conf, "imgsz", 640, "max_det", 100)),
-              modelId);
+          int created =
+              s.db.update(
+                  "INSERT INTO"
+                      + " tasks(id,batch_id,user_id,image_id,model_id,weight_id,weight_version,status,error,parameters)"
+                      + " SELECT ?,?,?,?,id,?,?,?,?,? FROM models WHERE id=? AND active=TRUE",
+                  task,
+                  batch,
+                  uid(r),
+                  image,
+                  weight == null ? null : weight.get("id"),
+                  weight == null ? null : weight.get("version"),
+                  status,
+                  error,
+                  json(Map.of("confidence", conf, "imgsz", 640, "max_det", 100)),
+                  modelId);
           require(created == 1, 409, "模型已下架");
           children.add(Map.of("ok", true, "task", s.ownTask(task, uid(r))));
         } catch (ApiError e) {
           children.add(
-              Map.of("ok", false, "image_id", image, "model_id", model, "error", e.getMessage()));
+              Map.of(
+                  "ok",
+                  false,
+                  "image_id",
+                  image,
+                  "model_id",
+                  model,
+                  "error",
+                  e.getMessage(),
+                  "status",
+                  e.status));
         }
       }
     return Map.of("batch_id", batch, "children", children);
@@ -379,16 +423,18 @@ class Business {
           var task = s.ownTask(id, uid(r));
           require(task.get("status").equals("FAILED"), 409, "仅失败任务可以重试");
           models.model(task.get("model_id").toString());
-          var weight = models.activeWeight(task.get("model_id").toString());
-          require(weight != null, 409, "模型权重尚未就绪");
-          if (task.get("weight_id") != null)
-            require(task.get("weight_id").equals(weight.get("id")), 409, "原权重已不在算法服务中，请创建新任务");
+          var weight =
+              task.get("weight_id") == null
+                  ? models.activeWeight(task.get("model_id").toString())
+                  : models.availableWeight(
+                      task.get("model_id").toString(), task.get("weight_id").toString());
+          require(weight != null, 409, "任务原权重不可用或模型尚未就绪，请检查权重状态；不会改用其他版本");
           int n =
               s.db.update(
                   "UPDATE tasks SET"
                       + " status='QUEUED',attempts=0,error=NULL,lease_until=NULL,claim_token=NULL,weight_id=?,weight_version=?"
-                      + " WHERE id=? AND user_id=? AND status='FAILED'"
-                      + " AND EXISTS (SELECT 1 FROM models WHERE id=tasks.model_id AND active=TRUE)",
+                      + " WHERE id=? AND user_id=? AND status='FAILED' AND EXISTS (SELECT 1 FROM"
+                      + " models WHERE id=tasks.model_id AND active=TRUE)",
                   weight.get("id"),
                   weight.get("version"),
                   id,
