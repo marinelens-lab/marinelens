@@ -35,14 +35,15 @@ class TaskWeightIdentityTest {
     }
 
     @Override
-    Map<String, Object> ownImage(String id, String uid) {
+    Map<String, Object> ownImage(String id, String uid, boolean lock) {
       return Map.of("id", id);
     }
 
     @Override
     Map<String, Object> ownTask(String id, String uid) {
       var row =
-          new HashMap<String, Object>(Map.of("id", id, "model_id", "custom", "status", "FAILED"));
+          new HashMap<String, Object>(Map.of(
+              "id", id, "image_id", "image-1", "model_id", "custom", "status", "FAILED"));
       row.put("weight_id", pinnedWeight);
       return row;
     }

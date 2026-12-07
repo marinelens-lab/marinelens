@@ -9,9 +9,12 @@ import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Path;
 import java.security.*;
 import java.util.*;
 import javax.imageio.ImageIO;
+import javax.imageio.ImageReader;
+import javax.imageio.stream.MemoryCacheImageInputStream;
 import javax.crypto.Mac;
 import javax.crypto.SecretKeyFactory;
 import javax.crypto.spec.PBEKeySpec;
@@ -64,12 +67,16 @@ final class Support {
     }
   }
 
-  static String hash(byte[] b) {
+  static MessageDigest sha256Digest() {
     try {
-      return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(b));
-    } catch (Exception e) {
+      return MessageDigest.getInstance("SHA-256");
+    } catch (NoSuchAlgorithmException e) {
       throw new IllegalStateException(e);
     }
+  }
+
+  static String hash(byte[] b) {
+    return HexFormat.of().formatHex(sha256Digest().digest(b));
   }
 
   static String hash(String s) {
@@ -99,6 +106,33 @@ final class Support {
   }
 
   record DecodedImage(String format, BufferedImage pixels) {}
+  record ImageHeader(String format, int width, int height) {}
+
+  private static ImageHeader imageHeader(ImageReader reader, String contentType)
+      throws IOException {
+    int width = reader.getWidth(0), height = reader.getHeight(0);
+    require(width > 0 && height > 0 && (long) width * height <= 25_000_000,
+        400, "图片像素总数不能超过 2500 万");
+    String format = reader.getFormatName().toLowerCase(Locale.ROOT);
+    require(Set.of("jpeg", "png").contains(format), 400, "实际图片格式无效");
+    require((format.equals("jpeg") ? "image/jpeg" : "image/png").equals(contentType),
+        400, "图片格式与文件内容不一致");
+    return new ImageHeader(format, width, height);
+  }
+
+  static ImageHeader inspectUpload(byte[] data, String contentType) throws IOException {
+    try (var in = new MemoryCacheImageInputStream(new ByteArrayInputStream(data))) {
+      var readers = ImageIO.getImageReaders(in);
+      require(readers.hasNext(), 400, "无法解码图片");
+      var reader = readers.next();
+      try {
+        reader.setInput(in, true, true);
+        return imageHeader(reader, contentType);
+      } finally {
+        reader.dispose();
+      }
+    }
+  }
 
   static DecodedImage decodeUpload(byte[] data, String contentType) throws IOException {
     try (var in = ImageIO.createImageInputStream(new ByteArrayInputStream(data))) {
@@ -107,15 +141,26 @@ final class Support {
       var reader = readers.next();
       try {
         reader.setInput(in);
-        int w = reader.getWidth(0), h = reader.getHeight(0);
-        require(w > 0 && h > 0 && (long) w * h <= 25_000_000, 400, "图片尺寸应小于 2500 万像素");
-        String format = reader.getFormatName().toLowerCase(Locale.ROOT);
-        require(Set.of("jpeg", "png").contains(format), 400, "实际图片格式无效");
-        require((format.equals("jpeg") ? "image/jpeg" : "image/png").equals(contentType),
-            400, "MIME 与文件内容不一致");
+        var header = imageHeader(reader, contentType);
         var pixels = reader.read(0);
         require(pixels != null, 400, "图片损坏");
-        return new DecodedImage(format, pixels);
+        return new DecodedImage(header.format(), pixels);
+      } finally {
+        reader.dispose();
+      }
+    }
+  }
+
+  static void verifyStoredImage(Path path, String format, int width, int height) throws IOException {
+    String error = "图片处理失败，请重试";
+    try (var in = ImageIO.createImageInputStream(path.toFile())) {
+      var readers = ImageIO.getImageReaders(in);
+      require(readers.hasNext(), 502, error);
+      var reader = readers.next();
+      try {
+        reader.setInput(in, true, true);
+        require(format.equalsIgnoreCase(reader.getFormatName())
+            && width == reader.getWidth(0) && height == reader.getHeight(0), 502, error);
       } finally {
         reader.dispose();
       }

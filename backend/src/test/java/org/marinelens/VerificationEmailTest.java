@@ -23,12 +23,13 @@ class VerificationEmailTest {
     var sender = mock(JavaMailSender.class);
     var mail = new VerificationEmail(new JdbcTemplate(), sender, false, "127.0.0.1",
         "smtp.example.test", "sender@example.test", "local-fixture-key");
-    mail.send("diver@example.test", "012345");
+    mail.send("diver@example.test", "012345", true);
 
     var message = ArgumentCaptor.forClass(SimpleMailMessage.class);
     verify(sender).send(message.capture());
     assertEquals("sender@example.test", message.getValue().getFrom());
     assertArrayEquals(new String[] {"diver@example.test"}, message.getValue().getTo());
+    assertEquals("MarineLens 密码重置验证码", message.getValue().getSubject());
     assertTrue(message.getValue().getText().contains("012345"));
   }
 }

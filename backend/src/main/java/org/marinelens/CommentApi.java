@@ -246,6 +246,40 @@ class CommentApi {
     return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(rows.get(0));
   }
 
+  @GetMapping("/users/{id}/followers")
+  ResponseEntity<List<Map<String, Object>>> followers(
+      HttpServletRequest request, @PathVariable String id) {
+    return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(followList(uid(request), id, true));
+  }
+
+  @GetMapping("/users/{id}/following")
+  ResponseEntity<List<Map<String, Object>>> following(
+      HttpServletRequest request, @PathVariable String id) {
+    return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(followList(uid(request), id, false));
+  }
+
+  private List<Map<String, Object>> followList(String viewer, String id, boolean followers) {
+    require(!s.db.queryForList("SELECT id FROM users WHERE id=? AND enabled=TRUE", id).isEmpty(),
+        404, "用户不存在或不可用");
+    String member = followers ? "f.follower_id" : "f.followed_id";
+    String subject = followers ? "f.followed_id" : "f.follower_id";
+    return s.db.query("""
+        SELECT u.id,u.username,COALESCE(NULLIF(up.display_name,''),u.username) AS name,
+          up.avatar IS NOT NULL AS has_avatar,
+          EXISTS(SELECT 1 FROM community_follows x
+            WHERE x.follower_id=? AND x.followed_id=u.id) AS viewer_follows
+        FROM community_follows f
+        JOIN users u ON u.id=%s AND u.enabled=TRUE
+        LEFT JOIN user_profiles up ON up.user_id=u.id
+        WHERE %s=?
+        ORDER BY name,u.id
+        """.formatted(member, subject), (row, index) -> Map.<String, Object>of(
+            "id", row.getString("id"), "username", row.getString("username"),
+            "name", row.getString("name"), "has_avatar", row.getBoolean("has_avatar"),
+            "mine", viewer.equals(row.getString("id")), "viewer_follows", row.getBoolean("viewer_follows")),
+        viewer, id);
+  }
+
   // ---------------------------------------------------------------- 内部
 
   private Map<String, Object> visibleComment(String commentId) {

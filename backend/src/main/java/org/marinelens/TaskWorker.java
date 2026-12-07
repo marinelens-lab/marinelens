@@ -6,7 +6,6 @@ import java.io.ByteArrayOutputStream;
 import java.net.URI;
 import java.net.http.*;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
 import java.time.Duration;
 import java.util.*;
 import org.springframework.beans.factory.annotation.Value;
@@ -90,7 +89,7 @@ class TaskWorker {
         != 1) return;
     try {
       var image = s.ownImage(task.get("image_id").toString(), task.get("user_id").toString());
-      var data = Files.readAllBytes(s.files.resolve(image.get("storage_name").toString()));
+      String stored = image.get("storage_name").toString();
       String boundary = "MarineLens" + id();
       var out = new ByteArrayOutputStream();
       var fields = new LinkedHashMap<String, String>();
@@ -113,18 +112,20 @@ class TaskWorker {
           ("--"
                   + boundary
                   + "\r\nContent-Disposition: form-data; name=\"file\"; filename=\"image"
-                  + (image.get("storage_name").toString().endsWith("png") ? ".png" : ".jpg")
+                  + (stored.endsWith(".png") ? ".png" : ".jpg")
                   + "\"\r\nContent-Type: application/octet-stream\r\n\r\n")
               .getBytes(StandardCharsets.UTF_8));
-      out.write(data);
-      out.write(("\r\n--" + boundary + "--\r\n").getBytes(StandardCharsets.UTF_8));
+      var payload = HttpRequest.BodyPublishers.concat(
+          HttpRequest.BodyPublishers.ofByteArray(out.toByteArray()),
+          HttpRequest.BodyPublishers.ofFile(s.files.resolve(stored)),
+          HttpRequest.BodyPublishers.ofString("\r\n--" + boundary + "--\r\n"));
       var response =
           models.http.send(
               HttpRequest.newBuilder(URI.create(models.algorithmUrl + "/v1/infer"))
                   .header("X-Internal-Token", models.algorithmToken)
                   .header("Content-Type", "multipart/form-data; boundary=" + boundary)
                   .timeout(Duration.ofSeconds(timeout))
-                  .POST(HttpRequest.BodyPublishers.ofByteArray(out.toByteArray()))
+                  .POST(payload)
                   .build(),
               HttpResponse.BodyHandlers.ofString());
       require(

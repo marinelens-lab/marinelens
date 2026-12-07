@@ -1,14 +1,19 @@
 import hmac
 import io
 import json
+import logging
 import os
 import threading
+from contextlib import contextmanager
 from pathlib import Path
 
 import numpy as np
 import torch
-from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, UploadFile
+from fastapi import (
+    Depends, FastAPI, File, Form, Header, HTTPException, Request, Response, UploadFile,
+)
 from PIL import Image, UnidentifiedImageError
+from starlette.concurrency import run_in_threadpool
 
 from algorithm.adapters import (
     CLASSES,
@@ -19,18 +24,26 @@ from algorithm.adapters import (
     predict,
     sha256,
 )
-from algorithm import registration
+from algorithm import enhancement, registration
 
 app = FastAPI(title="MarineLens algorithm", version="0.1.0")
 LOCK = threading.Lock()  # One controlled inference at a time per process.
+LOG = logging.getLogger(__name__)
 MODEL_DIR = Path(os.environ.get("MODEL_DIR", "weights")).resolve()
 MANIFEST = Path(os.environ.get("MODEL_MANIFEST", str(MODEL_DIR / "registry.json")))
+WWE_UIE_WEIGHTS = Path(
+    os.environ.get("WWE_UIE_WEIGHTS", str(MODEL_DIR / "wwe-uie-best-model.pth"))
+).expanduser().resolve()
 DEVICE = os.environ.get("INFERENCE_DEVICE", "cpu")
 TEST_MODE = os.environ.get("TEST_MODE", "false").lower() == "true"
 TOKEN = os.environ.get("ALGORITHM_TOKEN", "local-internal-only")
 torch.set_num_threads(int(os.environ.get("TORCH_THREADS", "4")))
 _cache = {}  # Single resident weight; prevents three large models exhausting GPU.
 _verified = {}
+MAX_UPLOAD_BYTES = 10 * 1024 * 1024
+MAX_STORED_IMAGE_BYTES = 128 * 1024 * 1024
+MAX_IMAGE_PIXELS = 25_000_000
+IMAGE_MEDIA_TYPES = {"JPEG": "image/jpeg", "PNG": "image/png"}
 
 
 def authorized(x_internal_token: str = Header(default="")):
@@ -147,6 +160,54 @@ def models():
     return result
 
 
+@contextmanager
+def decoded_image(raw: bytes):
+    try:
+        with Image.open(io.BytesIO(raw)) as image:
+            if (
+                image.format not in IMAGE_MEDIA_TYPES
+                or image.width * image.height > MAX_IMAGE_PIXELS
+            ):
+                raise HTTPException(422, "unsupported format or dimensions")
+            image.load()
+            yield image
+    except (UnidentifiedImageError, OSError, Image.DecompressionBombError):
+        raise HTTPException(422, "damaged image") from None
+
+
+def prepare_upload(raw: bytes, content_type: str):
+    with LOCK, decoded_image(raw) as image:
+        if content_type != IMAGE_MEDIA_TYPES[image.format]:
+            raise HTTPException(422, "image format does not match its media type")
+        if TEST_MODE:
+            return Response(raw, media_type=content_type)
+        try:
+            prepared = enhancement.enhance(image, WWE_UIE_WEIGHTS, DEVICE)
+            if not 0 < len(prepared) <= MAX_STORED_IMAGE_BYTES:
+                raise ValueError("prepared image byte size exceeds storage limits")
+        except Exception as exc:
+            LOG.exception("WWE-UIE could not prepare the survey image")
+            raise HTTPException(503, "image processing unavailable") from exc
+    return Response(prepared, media_type=content_type)
+
+
+@app.post("/v1/enhance", dependencies=[Depends(authorized)], response_class=Response)
+async def enhance_upload(request: Request):
+    content_type = (
+        request.headers.get("content-type", "").partition(";")[0].strip().lower()
+    )
+    if content_type not in IMAGE_MEDIA_TYPES.values():
+        raise HTTPException(415, "supported image formats are JPEG and PNG")
+    raw = bytearray()
+    async for chunk in request.stream():
+        if len(raw) + len(chunk) > MAX_UPLOAD_BYTES:
+            raise HTTPException(413, "oversized image")
+        raw.extend(chunk)
+    if not raw:
+        raise HTTPException(413, "empty image")
+    return await run_in_threadpool(prepare_upload, bytes(raw), content_type)
+
+
 @app.post("/v1/infer", dependencies=[Depends(authorized)])
 def infer(
     request_id: str = Form(...),
@@ -158,20 +219,12 @@ def infer(
 ):
     if not 0 <= confidence <= 1:
         raise HTTPException(422, "confidence outside [0,1]")
-    raw = file.file.read(10 * 1024 * 1024 + 1)
-    if not raw or len(raw) > 10 * 1024 * 1024:
+    raw = file.file.read(MAX_STORED_IMAGE_BYTES + 1)
+    if not raw or len(raw) > MAX_STORED_IMAGE_BYTES:
         raise HTTPException(413, "empty or oversized image")
-    try:
-        image = Image.open(io.BytesIO(raw))
+    with decoded_image(raw) as image:
         w, h = image.size
-        if image.format not in ("PNG", "JPEG") or w * h > 25_000_000:
-            raise HTTPException(422, "unsupported format or dimensions")
-        image.load()
-        bgr = np.array(image.convert("RGB"))[
-            :, :, ::-1
-        ].copy()  # Raw original pixel orientation.
-    except (UnidentifiedImageError, OSError, Image.DecompressionBombError):
-        raise HTTPException(422, "damaged image")
+        bgr = np.array(image.convert("RGB"))[:, :, ::-1].copy()
     fixture = TEST_MODE and model_id in ("fixture-a", "fixture-b", "fixture-fail")
     with LOCK:
         if fixture:

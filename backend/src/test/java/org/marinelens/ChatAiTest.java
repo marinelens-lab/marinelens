@@ -17,6 +17,9 @@ class ChatAiTest {
     assertEquals("system", messages.get(0).role());
     assertTrue(messages.get(0).content().contains("当前页面为调查工作台。账号角色为普通用户。"));
     assertTrue(messages.get(0).content().contains("新建调查"));
+    assertTrue(messages.get(0).content().contains("点「获取验证码」"));
+    assertTrue(messages.get(0).content().contains("填入「邮箱验证码」，再点「注册账户」"));
+    assertTrue(messages.get(0).content().contains("校验并启用权重"));
     assertEquals(history, messages.subList(1, messages.size()));
   }
 

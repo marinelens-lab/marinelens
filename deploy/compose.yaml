@@ -1,0 +1,145 @@
+name: marinelens-public
+
+x-bounded-logs: &bounded-logs
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+services:
+  web:
+    build:
+      context: ..
+      dockerfile: deploy/web.Dockerfile
+    restart: unless-stopped
+    logging: *bounded-logs
+    ports:
+      - "${MARINELENS_HTTP_BIND:-0.0.0.0}:${MARINELENS_HTTP_PORT:-8088}:8080"
+    depends_on:
+      backend:
+        condition: service_healthy
+    networks:
+      - web
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/"]
+      interval: 15s
+      timeout: 5s
+      retries: 4
+
+  backend:
+    build:
+      context: ..
+      dockerfile: deploy/backend.Dockerfile
+    restart: unless-stopped
+    logging: *bounded-logs
+    environment:
+      BIND_ADDRESS: "0.0.0.0"
+      BACKEND_PORT: "8080"
+      SERVER_FORWARD_HEADERS_STRATEGY: native
+      DB_URL: "jdbc:mysql://mysql:3306/marinelens?connectionTimeZone=UTC&allowPublicKeyRetrieval=true"
+      DB_USER: marinelens
+      DB_PASSWORD: "${DB_PASSWORD:?Set DB_PASSWORD in the deployment .env}"
+      STORAGE_DIR: /storage
+      ALGORITHM_URL: "http://algorithm:8000"
+      ALGORITHM_TOKEN: "${ALGORITHM_TOKEN:?Set ALGORITHM_TOKEN in the deployment .env}"
+      IMPORT_TOKEN: "${IMPORT_TOKEN:?Set IMPORT_TOKEN in the deployment .env}"
+      MARINELENS_ADMIN_USERNAME: "${MARINELENS_ADMIN_USERNAME:-}"
+      MARINELENS_ADMIN_PASSWORD: "${MARINELENS_ADMIN_PASSWORD:-}"
+      ML_EMAIL_SMTP_HOST: "${ML_EMAIL_SMTP_HOST:-smtp.qq.com}"
+      ML_EMAIL_SMTP_PORT: "${ML_EMAIL_SMTP_PORT:-465}"
+      ML_EMAIL_SMTP_USERNAME: "${ML_EMAIL_SMTP_USERNAME:-}"
+      ML_EMAIL_SMTP_PASSWORD: "${ML_EMAIL_SMTP_PASSWORD:-}"
+      ML_CHAT_AI_API_KEY: "${ML_CHAT_AI_API_KEY:-}"
+      ML_CHAT_AI_BASE_URL: "${ML_CHAT_AI_BASE_URL:-https://api.deepseek.com}"
+      ML_CHAT_AI_MODEL: "${ML_CHAT_AI_MODEL:-deepseek-chat}"
+      TEST_MODE: "false"
+      ML_EMAIL_TEST_MODE: "false"
+    volumes:
+      - survey_storage:/storage
+    depends_on:
+      mysql:
+        condition: service_healthy
+      algorithm:
+        condition: service_healthy
+    networks:
+      - web
+      - service
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/api/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 6
+      start_period: 30s
+
+  algorithm:
+    build:
+      context: ..
+      dockerfile: deploy/algorithm.Dockerfile
+    restart: unless-stopped
+    logging: *bounded-logs
+    environment:
+      MODEL_DIR: /weights
+      MODEL_MANIFEST: /weights/registry.json
+      WWE_UIE_WEIGHTS: /weights/wwe-uie-best-model.pth
+      WWE_UIE_MAX_SIDE: "${MARINELENS_WWE_UIE_MAX_SIDE:-480}"
+      ALGORITHM_TOKEN: "${ALGORITHM_TOKEN:?Set ALGORITHM_TOKEN in the deployment .env}"
+      INFERENCE_DEVICE: cpu
+      TORCH_THREADS: "${MARINELENS_TORCH_THREADS:-2}"
+      TEST_MODE: "false"
+    volumes:
+      - type: bind
+        source: "${MARINELENS_WEIGHTS_DIR:-../weights}"
+        target: /weights
+        bind:
+          create_host_path: false
+    networks:
+      - service
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=4).close()"
+      interval: 15s
+      timeout: 5s
+      retries: 6
+      start_period: 20s
+
+  mysql:
+    image: mysql:8.4
+    restart: unless-stopped
+    logging: *bounded-logs
+    command:
+      - --innodb-buffer-pool-size=96M
+      - --innodb-log-buffer-size=8M
+      - --max-connections=32
+      - --table-open-cache=256
+      - --temptable-max-ram=32M
+      - --performance-schema=OFF
+      - --mysqlx=0
+    environment:
+      MYSQL_DATABASE: marinelens
+      MYSQL_USER: marinelens
+      MYSQL_PASSWORD: "${DB_PASSWORD:?Set DB_PASSWORD in the deployment .env}"
+      MYSQL_ROOT_PASSWORD: "${MYSQL_ROOT_PASSWORD:?Set MYSQL_ROOT_PASSWORD in the deployment .env}"
+    volumes:
+      - mysql_data:/var/lib/mysql
+    networks:
+      - service
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - 'MYSQL_PWD="$$MYSQL_PASSWORD" mysql -h 127.0.0.1 -u "$$MYSQL_USER" "$$MYSQL_DATABASE" -e "SELECT 1" >/dev/null'
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 25s
+
+networks:
+  web:
+  service:
+    internal: true
+
+volumes:
+  mysql_data:
+  survey_storage:

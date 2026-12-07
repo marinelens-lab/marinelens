@@ -85,6 +85,31 @@ class Downloads(unittest.TestCase):
             self.install()
         self.assertFalse(list(self.target.glob(".weight-download-*")))
 
+    def test_downloads_independent_upstream_weight_under_its_local_name(self):
+        payload = b"test enhancement checkpoint"
+        (self.source / "upstream.pth").write_bytes(payload)
+        self.doc["base_url"] = self.url
+        upstream = "https://example.com/download?file=weight"
+        self.doc["files"].append({
+            "name": "wwe-uie-best-model.pth",
+            "bytes": len(payload),
+            "sha256": hashlib.sha256(payload).hexdigest(),
+            "url": upstream,
+        })
+        manifest = self.root / "manifest.json"
+        manifest.write_text(json.dumps(self.doc))
+        real_open = d.urllib.request.urlopen
+
+        def open_fixture(request, timeout):
+            if request.full_url == upstream:
+                return real_open(self.url + "/upstream.pth", timeout=timeout)
+            return real_open(request, timeout=timeout)
+
+        with patch.object(d.urllib.request, "urlopen", side_effect=open_fixture):
+            d.install(d.load_manifest(manifest), self.target, self.target / "registry.json")
+
+        self.assertEqual((self.target / "wwe-uie-best-model.pth").read_bytes(), payload)
+
     def test_corrupt_download_never_publishes_registry_or_partial_weights(self):
         (self.source / "model.weight.json").write_bytes(b"wrong")
         with self.assertRaisesRegex(ValueError, "SHA256"):

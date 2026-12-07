@@ -1,0 +1,26 @@
+services:
+  web:
+    ports: !reset []
+
+  edge:
+    image: caddy:2.11.9-alpine
+    restart: unless-stopped
+    environment:
+      MARINELENS_PUBLIC_HOST: "${MARINELENS_PUBLIC_HOST:?Set MARINELENS_PUBLIC_HOST to the public domain or IP address}"
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      web:
+        condition: service_healthy
+    networks:
+      - web
+
+volumes:
+  caddy_data:
+  caddy_config:

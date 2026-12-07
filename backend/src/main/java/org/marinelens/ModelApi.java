@@ -2,16 +2,25 @@ package org.marinelens;
 
 import static org.marinelens.Support.*;
 
+import java.io.IOException;
+import java.io.InputStream;
 import java.net.URI;
 import java.net.http.*;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.security.DigestInputStream;
 import java.time.Duration;
 import java.util.*;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.web.bind.annotation.*;
 
 @RestController
 @RequestMapping("/api")
 class ModelApi {
+  private static final Logger LOG = LoggerFactory.getLogger(ModelApi.class);
+  private static final long MAX_STORED_IMAGE_BYTES = 128L * 1024 * 1024;
   final Store s;
   final String algorithmUrl, algorithmToken;
   final HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(3)).build();
@@ -23,6 +32,44 @@ class ModelApi {
     this.s = s;
     this.algorithmUrl = url;
     this.algorithmToken = token;
+  }
+
+  String prepareImage(byte[] data, String contentType, Path destination) throws IOException {
+    String error = "图片暂时无法处理，请稍后重试";
+    HttpResponse<InputStream> response;
+    try {
+      response = http.send(
+          HttpRequest.newBuilder(URI.create(algorithmUrl + "/v1/enhance"))
+              .version(HttpClient.Version.HTTP_1_1)
+              .header("X-Internal-Token", algorithmToken)
+              .header("Content-Type", contentType)
+              .timeout(Duration.ofSeconds(120))
+              .POST(HttpRequest.BodyPublishers.ofByteArray(data))
+              .build(),
+          HttpResponse.BodyHandlers.ofInputStream());
+    } catch (InterruptedException e) {
+      Thread.currentThread().interrupt();
+      throw new ApiError(503, error);
+    } catch (HttpTimeoutException e) {
+      LOG.warn("Survey image preparation timed out ({} bytes)", data.length);
+      throw new ApiError(504, "图片处理超时，请稍后重试这张图片");
+    } catch (IOException e) {
+      LOG.warn("Could not reach image preparation service ({})", e.getClass().getSimpleName());
+      throw new ApiError(503, error);
+    }
+    var digest = sha256Digest();
+    try (var body = new DigestInputStream(response.body(), digest)) {
+      require(response.statusCode() != 422, 400, "图片损坏，请另存为 JPEG 或 PNG 后上传");
+      if (response.statusCode() != 200) {
+        LOG.warn("Image preparation service returned HTTP {} ({} bytes)", response.statusCode(), data.length);
+      }
+      require(response.statusCode() == 200
+          && contentType.equals(response.headers().firstValue("Content-Type").orElse("")), 503, error);
+      long length = response.headers().firstValueAsLong("Content-Length").orElse(0);
+      require(length > 0 && length <= MAX_STORED_IMAGE_BYTES, 502, error);
+      require(Files.copy(body, destination) == length, 502, error);
+    }
+    return HexFormat.of().formatHex(digest.digest());
   }
 
   List<Map<String, Object>> runtime() {

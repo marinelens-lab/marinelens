@@ -63,6 +63,107 @@ def fixture_bundle(mid, accuracy, latency, run):
     }
 
 
+def approved_login_handoff(client, account):
+    first = client.post("/auth/login", json=account)
+    first.raise_for_status()
+    old_session = {"Authorization": "Bearer " + first.json()["token"]}
+    pending = client.post("/auth/login", json=account)
+    assert pending.status_code == 202 and "token" not in pending.json()
+    attempt = {"request_token": pending.json()["request_token"]}
+    assert client.post("/auth/login-request-status", json=attempt).status_code == 202
+    assert client.get("/auth/me", headers=old_session).status_code == 200
+    request_id = client.get("/auth/login-request", headers=old_session).json()["request_id"]
+    decision = client.post("/auth/login-request/decision", headers=old_session, json={
+        "request_id": request_id, "allow": True,
+    })
+    decision.raise_for_status()
+    claimed = client.post("/auth/login-request-status", json=attempt)
+    claimed.raise_for_status()
+    assert claimed.status_code == 200
+    assert client.get("/auth/me", headers=old_session).status_code == 401
+    return old_session, {"Authorization": "Bearer " + claimed.json()["token"]}
+
+
+def check_password_recovery(client):
+    account = {"username": "recover_" + uuid.uuid4().hex[:12], "password": uuid.uuid4().hex}
+    email = fixture_email()
+    new_password = uuid.uuid4().hex
+    registration_code = get_fixture_code(client, email)
+    reset = {"email": email, "password": new_password}
+    verify_path = "/auth/password-reset-verify"
+    assert client.post(verify_path, json={"email": email, "code": registration_code}).status_code == 400
+    user = client.post("/auth/register", json={**account, "email": email, "code": registration_code})
+    user.raise_for_status()
+    sessions = approved_login_handoff(client, account)
+    active_session = sessions[-1]
+
+    unknown = client.post("/auth/password-reset-code", json={"email": fixture_email()}, headers=EMAIL_TEST_HEADERS)
+    unknown.raise_for_status()
+    assert unknown.json() == {"retry_after_seconds": 60}
+    code = get_fixture_code(client, email.upper(), "/auth/password-reset-code")
+    wrong_code = f"{(int(code) + 1) % 1_000_000:06d}"
+    assert client.post(verify_path, json={"email": email, "code": wrong_code}).status_code == 400
+    assert client.get("/auth/me", headers=active_session).status_code == 200
+
+    verification = {"email": email, "code": code}
+    proof = client.post(verify_path, json=verification)
+    proof.raise_for_status()
+    assert client.post(verify_path, json=verification).status_code == 400
+    reset["reset_token"] = proof.json()["reset_token"]
+    assert client.get("/auth/me", headers=active_session).status_code == 200
+    response = client.post("/auth/reset-password", json=reset)
+    response.raise_for_status()
+    assert response.json() == {"ok": True}
+    for session in sessions:
+        assert client.get("/auth/me", headers=session).status_code == 401
+    assert client.post("/auth/reset-password", json=reset).status_code == 400
+    assert client.post("/auth/login", json=account).status_code == 401
+    login = client.post("/auth/login", json={**account, "password": new_password})
+    login.raise_for_status()
+    assert login.json()["user_id"] == user.json()["id"]
+
+
+def check_password_change(client):
+    account = {"username": "change_" + uuid.uuid4().hex[:12], "password": uuid.uuid4().hex}
+    email = fixture_email()
+    registration = client.post("/auth/register", json={
+        **account, "email": email, "code": get_fixture_code(client, email),
+    })
+    registration.raise_for_status()
+    old_session, active_session = approved_login_handoff(client, account)
+    assert client.get("/auth/me", headers=old_session).status_code == 401
+
+    code_path = "/auth/change-password/email-code"
+    assert client.post(code_path, json={"email": email}).status_code == 401
+    assert client.post(code_path, headers=active_session, json={"email": fixture_email()}).status_code == 400
+    sent = client.post(code_path, json={"email": email}, headers={**active_session, **EMAIL_TEST_HEADERS})
+    sent.raise_for_status()
+    proof = client.post("/auth/change-password/email-verify", headers=active_session, json={
+        "email": email, "code": sent.json()["test_code"],
+    })
+    proof.raise_for_status()
+    path = "/auth/change-password"
+    change = {"current_password": account["password"], "password": uuid.uuid4().hex}
+    assert client.post(path, json=change).status_code == 401
+    assert client.post(path, headers=active_session, json={
+        **change, "current_password": "wrong-password",
+    }).status_code == 400
+    assert client.get("/auth/me", headers=active_session).status_code == 200
+
+    response = client.post(path, headers=active_session, json=change)
+    response.raise_for_status()
+    assert response.json() == {"ok": True}
+    assert client.get("/auth/me", headers=active_session).status_code == 200
+    assert client.get("/auth/me", headers=old_session).status_code == 401
+    assert client.post("/auth/change-password/with-email", headers=active_session, json={
+        "email": email, "reset_token": proof.json()["reset_token"], "password": uuid.uuid4().hex,
+    }).status_code == 400
+    assert client.post("/auth/login", json=account).status_code == 401
+    login = client.post("/auth/login", json={**account, "password": change["password"]})
+    login.raise_for_status()
+    assert login.json()["user_id"] == registration.json()["id"]
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--backend", default="http://127.0.0.1:8081")
@@ -90,6 +191,10 @@ def main():
     check(request("GET", "/health")["database"] == "mysql", "真实 MySQL 健康检查")
     request("GET", "/surveys", 401)
     check(True, "未登录访问受保护接口返回 401")
+    check_password_recovery(client)
+    check(True, "邮箱找回密码校验验证码用途、单次使用和旧会话撤销")
+    check_password_change(client)
+    check(True, "修改密码校验原密码，保留当前会话并撤销旧重置码和其他会话")
     user = run
     password = uuid.uuid4().hex
     credentials = {"username": user, "password": password}
