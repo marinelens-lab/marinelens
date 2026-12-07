@@ -246,6 +246,71 @@ class CommentApi {
     return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(rows.get(0));
   }
 
+  // ---------------------------------------------------------------- 关注 / 粉丝列表
+
+  @GetMapping("/users/{id}/followers")
+  ResponseEntity<List<Map<String, Object>>> followers(
+      HttpServletRequest request, @PathVariable String id) {
+    return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(people(request, id, true));
+  }
+
+  @GetMapping("/users/{id}/following")
+  ResponseEntity<List<Map<String, Object>>> following(
+      HttpServletRequest request, @PathVariable String id) {
+    return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(people(request, id, false));
+  }
+
+  /**
+   * followers=true 取「关注该用户的人」，false 取「该用户关注的人」。
+   *
+   * <p>{@code viewer_follows} 表示当前登录者是否已关注列表中的这个人，前端据此直接显示关注/已关注。
+   */
+  private List<Map<String, Object>> people(
+      HttpServletRequest request, String id, boolean followers) {
+    require(
+        !s.db.queryForList("SELECT id FROM users WHERE id=? AND enabled=TRUE", id).isEmpty(),
+        404,
+        "用户不存在或不可用");
+    String viewer = uid(request);
+    String sql =
+        followers
+            ? """
+            SELECT u.id,u.username,
+              COALESCE(NULLIF(up.display_name,''),u.username) AS name,
+              up.avatar IS NOT NULL AS has_avatar,
+              u.id=? AS mine,
+              EXISTS(SELECT 1 FROM community_follows x
+                WHERE x.follower_id=? AND x.followed_id=u.id) AS viewer_follows
+            FROM community_follows f
+            JOIN users u ON u.id=f.follower_id AND u.enabled=TRUE
+            LEFT JOIN user_profiles up ON up.user_id=u.id
+            WHERE f.followed_id=?
+            ORDER BY name,u.id
+            """
+            : """
+            SELECT u.id,u.username,
+              COALESCE(NULLIF(up.display_name,''),u.username) AS name,
+              up.avatar IS NOT NULL AS has_avatar,
+              u.id=? AS mine,
+              EXISTS(SELECT 1 FROM community_follows x
+                WHERE x.follower_id=? AND x.followed_id=u.id) AS viewer_follows
+            FROM community_follows f
+            JOIN users u ON u.id=f.followed_id AND u.enabled=TRUE
+            LEFT JOIN user_profiles up ON up.user_id=u.id
+            WHERE f.follower_id=?
+            ORDER BY name,u.id
+            """;
+    var rows = s.db.queryForList(sql, viewer, viewer, id);
+    for (var row : rows) {
+      for (String flag : List.of("mine", "has_avatar", "viewer_follows")) {
+        Object value = row.get(flag);
+        row.put(
+            flag, Boolean.TRUE.equals(value) || (value instanceof Number n && n.intValue() != 0));
+      }
+    }
+    return rows;
+  }
+
   // ---------------------------------------------------------------- 内部
 
   private Map<String, Object> visibleComment(String commentId) {

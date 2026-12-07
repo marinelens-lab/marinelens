@@ -9,6 +9,7 @@ import { findProfileRegion, profileRegionOptions } from "../profileRegions";
 import EmailVerificationFields from "./EmailVerificationFields.vue";
 import ProfilePostList from "./ProfilePostList.vue";
 import ProtectedImage from "./ProtectedImage.vue";
+import FollowListDialog from "./FollowListDialog.vue";
 
 const props = defineProps<{
   ownerProfile?: Profile;
@@ -20,9 +21,18 @@ const props = defineProps<{
 const emit = defineEmits<{
   saved: [profile: Profile, avatarChanged: boolean];
   "open-post": [postId: string];
+  "open-profile": [userId: string];
   "account-closed": [];
   back: [];
 }>();
+// 点「粉丝」「关注」数字弹出的名单
+const followDialogOpen = ref(false);
+const followDialogMode = ref<"followers" | "following">("followers");
+function openFollowList(mode: "followers" | "following") {
+  if (!props.userId) return;
+  followDialogMode.value = mode;
+  followDialogOpen.value = true;
+}
 const genderLabels: Record<ProfileGender, string> = {
   "": "不填写",
   male: "男",
@@ -306,8 +316,20 @@ function chooseAvatar(event: Event) {
       </div>
       <dl v-if="stats" class="profile-stats" aria-label="社区统计">
         <div><dt>获赞</dt><dd>{{ stats.likes_received ?? "—" }}</dd></div>
-        <div><dt>粉丝</dt><dd>{{ stats.followers }}</dd></div>
-        <div><dt>关注</dt><dd>{{ stats.following }}</dd></div>
+        <div>
+          <dt>粉丝</dt>
+          <dd>
+            <button type="button" class="stat-link" :title="`查看粉丝名单`"
+              @click="openFollowList('followers')">{{ stats.followers }}</button>
+          </dd>
+        </div>
+        <div>
+          <dt>关注</dt>
+          <dd>
+            <button type="button" class="stat-link" :title="`查看关注名单`"
+              @click="openFollowList('following')">{{ stats.following }}</button>
+          </dd>
+        </div>
         <div><dt>发布</dt><dd>{{ stats.posts }}</dd></div>
         <div><dt>阅读</dt><dd>{{ stats.views }}</dd></div>
       </dl>
@@ -486,6 +508,9 @@ function chooseAvatar(event: Event) {
           :disabled="!closePassword" :loading="closingAccount">确认注销</el-button>
       </template>
     </el-dialog>
+
+    <FollowListDialog v-model="followDialogOpen" :user-id="userId" :mode="followDialogMode"
+      @open-profile="emit('open-profile', $event)" />
   </section>
 </template>
 
@@ -587,6 +612,20 @@ function chooseAvatar(event: Event) {
   font-size: clamp(15px, 2.5vw, 22px);
   font-weight: 650;
   overflow-wrap: anywhere;
+}
+/* 粉丝 / 关注数字可点，点开是名单 */
+.stat-link {
+  border: 0;
+  background: none;
+  padding: 0;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+  border-bottom: 1px dashed currentColor;
+}
+.stat-link:hover,
+.stat-link:focus-visible {
+  color: var(--el-color-primary);
 }
 .profile-stats-status {
   margin: 16px 0 0;
