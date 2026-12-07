@@ -27,9 +27,34 @@ def check_profile_actions(page, backend, username, password):
             files={"kind": (None, "moment"), "body": (None, "个人主页关注测试")},
         )
         published.raise_for_status()
-        second_login = client.post("/auth/login", json=credentials)
-        second_login.raise_for_status()
+        pending = client.post("/auth/login", json=credentials)
+        assert pending.status_code == 202 and "token" not in pending.json()
+        login_prompt = page.get_by_role("dialog", name="登录确认")
+        expect(login_prompt).to_be_visible(timeout=10_000)
+        login_prompt.get_by_role("button", name="拒绝", exact=True).click()
+        expect(login_prompt).to_be_hidden()
+        assert client.post("/auth/login-request-status", json={
+            "request_token": pending.json()["request_token"]
+        }).status_code == 409
+        assert client.get("/auth/me", headers={"Authorization": "Bearer " + token}).status_code == 200
+        pending = client.post("/auth/login", json=credentials)
+        assert pending.status_code == 202
+        expect(login_prompt).to_be_visible(timeout=10_000)
+        login_prompt.get_by_role("button", name="退出并允许登录", exact=True).click()
+        expect(page.get_by_role("heading", name="登录工作台")).to_be_visible()
+        second_login = client.post("/auth/login-request-status", json={
+            "request_token": pending.json()["request_token"]
+        })
+        assert second_login.status_code == 200
         second_token = second_login.json()["token"]
+        assert client.get("/auth/me", headers={"Authorization": "Bearer " + token}).status_code == 401
+        assert client.post("/auth/logout", headers={"Authorization": "Bearer " + second_token}).status_code == 200
+        page.get_by_label("用户名", exact=True).fill(username)
+        page.get_by_label("密码", exact=True).fill(password)
+        page.get_by_role("button", name="登录", exact=True).click()
+        expect(page.get_by_role("heading", name="调查工作台")).to_be_visible()
+        token = page.evaluate("localStorage.getItem('marine-token')")
+        assert client.get("/auth/me", headers={"Authorization": "Bearer " + second_token}).status_code == 401
 
         page.set_viewport_size({"width": 1440, "height": 1000})
         navigation = page.locator(".sidebar nav")

@@ -12,7 +12,12 @@ import java.util.*;
 import java.util.List;
 import java.util.zip.*;
 import javax.imageio.ImageIO;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.core.io.ByteArrayResource;
+import org.springframework.core.io.FileSystemResource;
+import org.springframework.core.io.Resource;
 import org.springframework.http.*;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
@@ -22,6 +27,7 @@ import org.springframework.web.multipart.MultipartFile;
 
 @Service
 class Store {
+  private static final Logger LOG = LoggerFactory.getLogger(Store.class);
   final JdbcTemplate db;
   final Path files;
   final TransactionTemplate tx;
@@ -41,14 +47,26 @@ class Store {
   }
 
   Map<String, Object> ownImage(String id, String uid) {
+    return ownImage(id, uid, false);
+  }
+
+  Map<String, Object> ownImage(String id, String uid, boolean lock) {
     var r =
         db.queryForList(
             "SELECT i.* FROM images i JOIN surveys s ON s.id=i.survey_id WHERE i.id=? AND"
-                + " s.user_id=?",
+                + " s.user_id=?" + (lock ? " FOR UPDATE" : ""),
             id,
             uid);
     require(!r.isEmpty(), 404, "图片不存在");
     return r.get(0);
+  }
+
+  void deleteStoredImage(String name) {
+    try {
+      Files.deleteIfExists(files.resolve(name));
+    } catch (IOException e) {
+      LOG.warn("Could not remove stored survey image {}", name, e);
+    }
   }
 
   Map<String, Object> ownTask(String id, String uid) {
@@ -245,11 +263,7 @@ class Business {
               "调查仍有处理中任务，请稍后删除");
           s.db.update("DELETE FROM surveys WHERE id=? AND user_id=?", id, uid(r));
         });
-    for (String f : files)
-      try {
-        Files.deleteIfExists(s.files.resolve(f));
-      } catch (IOException ignored) {
-      }
+    files.forEach(s::deleteStoredImage);
     return Map.of("ok", true);
   }
 
@@ -263,21 +277,31 @@ class Business {
     var results = new ArrayList<Map<String, Object>>();
     for (var f : files) {
       try {
+        String contentType = Objects.toString(f.getContentType(), "");
         require(f.getSize() > 0 && f.getSize() <= 10 * 1024 * 1024, 400, "图片应为 1 字节至 10MB");
         require(
-            Set.of("image/jpeg", "image/png").contains(Objects.toString(f.getContentType(), "")),
+            Set.of("image/jpeg", "image/png").contains(contentType),
             400,
             "只接受 JPEG/PNG 图片");
         byte[] data = f.getBytes();
-        var decoded = decodeUpload(data, f.getContentType());
-        String image = id(), storage = image + (decoded.format().equals("jpeg") ? ".jpg" : ".png");
+        ImageHeader header;
+        try {
+          header = inspectUpload(data, contentType);
+        } catch (IOException e) {
+          throw new ApiError(400, "无法读取图片，请另存为 JPEG 或 PNG 后重试");
+        }
+        String format = header.format();
+        int width = header.width(), height = header.height();
+        String image = id(), storage = image + (format.equals("jpeg") ? ".jpg" : ".png");
         String name =
             Path.of(Objects.toString(f.getOriginalFilename(), "image").replace('\\', '/'))
                 .getFileName()
                 .toString();
         require(name.length() <= 255, 400, "文件名过长");
-        Files.write(s.files.resolve(storage), data);
+        Path destination = s.files.resolve(storage);
         try {
+          String sha256 = models.prepareImage(data, contentType, destination);
+          verifyStoredImage(destination, format, width, height);
           s.db.update(
               "INSERT INTO images(id,survey_id,original_name,storage_name,width,height,sha256)"
                   + " VALUES(?,?,?,?,?,?,?)",
@@ -285,11 +309,11 @@ class Business {
               id,
               name,
               storage,
-              decoded.pixels().getWidth(),
-              decoded.pixels().getHeight(),
-              hash(data));
-        } catch (RuntimeException e) {
-          Files.deleteIfExists(s.files.resolve(storage));
+              width,
+              height,
+              sha256);
+        } catch (IOException | RuntimeException e) {
+          s.deleteStoredImage(storage);
           throw e;
         }
         results.add(Map.of("ok", true, "image", s.ownImage(image, uid(r))));
@@ -313,16 +337,40 @@ class Business {
     return s.db.queryForList("SELECT * FROM images WHERE survey_id=? ORDER BY created_at DESC", id);
   }
 
+  @DeleteMapping("/images/{id}")
+  Map<String, Object> deleteImage(HttpServletRequest r, @PathVariable String id) {
+    String userId = uid(r);
+    String storage = s.tx.execute(status -> {
+      var image = s.ownImage(id, userId, true);
+      var active = s.db.queryForList("""
+          SELECT id FROM tasks WHERE image_id=? AND status IN ('QUEUED','RUNNING') LIMIT 1 FOR UPDATE
+          """, String.class, id);
+      require(active.isEmpty(), 409, "这张图片还有任务排队或处理中，请在任务结束后删除");
+      s.db.update("DELETE FROM images WHERE id=?", id);
+      return image.get("storage_name").toString();
+    });
+    s.deleteStoredImage(storage);
+    return Map.of("ok", true);
+  }
+
   @GetMapping("/images/{id}/content")
-  ResponseEntity<byte[]> image(HttpServletRequest r, @PathVariable String id) throws IOException {
+  ResponseEntity<Resource> image(HttpServletRequest r, @PathVariable String id) throws IOException {
     var im = s.ownImage(id, uid(r));
     String name = im.get("storage_name").toString();
-    var out = new ByteArrayOutputStream();
-    ImageIO.write(ImageIO.read(s.files.resolve(name).toFile()), "png", out);
+    var file = s.files.resolve(name);
+    Resource resource;
+    if (name.endsWith(".png")) {
+      resource = new FileSystemResource(file);
+    } else {
+      var out = new ByteArrayOutputStream();
+      ImageIO.write(ImageIO.read(file.toFile()), "png", out);
+      resource = new ByteArrayResource(out.toByteArray());
+    }
     return ResponseEntity.ok()
         .cacheControl(CacheControl.noStore())
         .contentType(MediaType.IMAGE_PNG)
-        .body(out.toByteArray());
+        .contentLength(resource.contentLength())
+        .body(resource);
   }
 
   @PostMapping("/tasks")
@@ -381,23 +429,26 @@ class Business {
           String task = id();
           String status = weight == null ? "FAILED" : "QUEUED",
               error = weight == null ? "模型待训练或算法服务尚未加载对应权重" : null;
-          int created =
-              s.db.update(
-                  "INSERT INTO"
-                      + " tasks(id,batch_id,user_id,image_id,model_id,weight_id,weight_version,status,error,parameters)"
-                      + " SELECT ?,?,?,?,id,?,?,?,?,? FROM models WHERE id=? AND active=TRUE",
-                  task,
-                  batch,
-                  uid(r),
-                  image,
-                  weight == null ? null : weight.get("id"),
-                  weight == null ? null : weight.get("version"),
-                  status,
-                  error,
-                  json(Map.of("confidence", conf, "imgsz", 640, "max_det", 100)),
-                  modelId);
-          require(created == 1, 409, "模型已下架");
-          children.add(Map.of("ok", true, "task", s.ownTask(task, uid(r))));
+          var created = s.tx.execute(tx -> {
+            s.ownImage(image.toString(), uid(r), true);
+            int inserted = s.db.update(
+                "INSERT INTO"
+                    + " tasks(id,batch_id,user_id,image_id,model_id,weight_id,weight_version,status,error,parameters)"
+                    + " SELECT ?,?,?,?,id,?,?,?,?,? FROM models WHERE id=? AND active=TRUE",
+                task,
+                batch,
+                uid(r),
+                image,
+                weight == null ? null : weight.get("id"),
+                weight == null ? null : weight.get("version"),
+                status,
+                error,
+                json(Map.of("confidence", conf, "imgsz", 640, "max_det", 100)),
+                modelId);
+            require(inserted == 1, 409, "模型已下架");
+            return s.ownTask(task, uid(r));
+          });
+          children.add(Map.of("ok", true, "task", created));
         } catch (ApiError e) {
           children.add(
               Map.of(
@@ -429,6 +480,7 @@ class Business {
                   : models.availableWeight(
                       task.get("model_id").toString(), task.get("weight_id").toString());
           require(weight != null, 409, "任务原权重不可用或模型尚未就绪，请检查权重状态；不会改用其他版本");
+          s.ownImage(task.get("image_id").toString(), uid(r), true);
           int n =
               s.db.update(
                   "UPDATE tasks SET"

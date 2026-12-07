@@ -76,7 +76,7 @@ class AdminApi implements ApplicationRunner {
     s.tx.executeWithoutResult(tx -> {
       lockOrdinaryUser(id);
       s.db.update("UPDATE users SET enabled=? WHERE id=?", enabled, id);
-      if (!enabled) s.db.update("DELETE FROM sessions WHERE user_id=?", id);
+      if (!enabled) AuthApi.revokeSessions(s.db, id);
     });
     return Map.of("ok", true);
   }
@@ -89,7 +89,7 @@ class AdminApi implements ApplicationRunner {
     s.tx.executeWithoutResult(tx -> {
       lockOrdinaryUser(id);
       s.db.update("UPDATE users SET password_hash=? WHERE id=?", hash, id);
-      s.db.update("DELETE FROM sessions WHERE user_id=?", id);
+      AuthApi.revokeSessions(s.db, id);
     });
     return Map.of("ok", true);
   }

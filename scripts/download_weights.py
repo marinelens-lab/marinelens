@@ -10,6 +10,7 @@ import shutil
 import sys
 import tempfile
 import urllib.error
+import urllib.parse
 import urllib.request
 from pathlib import Path
 
@@ -110,13 +111,24 @@ def load_manifest(path):
             or item["bytes"] <= 0
         ):
             raise ValueError("下载清单大小或SHA256无效")
+        if "url" in item:
+            if not isinstance(item["url"], str):
+                raise ValueError("权重下载地址格式无效")
+            source = urllib.parse.urlsplit(item["url"])
+            if (
+                source.scheme != "https"
+                or not source.hostname
+                or source.username is not None
+                or source.fragment
+            ):
+                raise ValueError("权重的独立下载地址须为 HTTPS")
         names.add(name)
     if "registry.json" not in names:
         raise ValueError("下载清单缺少registry.json")
     return doc
 
 
-def install(doc, root, registry, base_url):
+def install(doc, root, registry, base_url=None):
     entries = {entry["name"]: entry for entry in doc["files"]}
     destinations = {
         name: registry if name == "registry.json" else root / name for name in entries
@@ -137,7 +149,8 @@ def install(doc, root, registry, base_url):
                 print("已校验，跳过：", e["name"], flush=True)
                 continue
             path = Path(staging) / e["name"]
-            url = base_url.rstrip("/") + "/" + e["name"]
+            source_url = None if base_url else e.get("url")
+            url = source_url or (base_url or doc["base_url"]).rstrip("/") + "/" + name
             print("下载：", e["name"], flush=True)
             try:
                 request = urllib.request.Request(
@@ -154,6 +167,8 @@ def install(doc, root, registry, base_url):
                         f.write(block)
             except urllib.error.HTTPError as exc:
                 if exc.code == 404:
+                    if source_url:
+                        raise ValueError(f"{name} 的上游权重不可用（HTTP 404），请核对清单或使用镜像。") from exc
                     raise ValueError(
                         "Release 或附件尚未发布（HTTP404）。请先发布 ruod-weights-v1 的全部附件，再重新运行。"
                     ) from exc
@@ -244,8 +259,8 @@ def main():
         )
         if args.import_evaluations and not env.get("IMPORT_TOKEN"):
             raise ValueError("登记评测需在.env或环境中配置IMPORT_TOKEN")
-        install(doc, root, registry, args.base_url or doc["base_url"])
-        print("三份权重及元数据已校验并放置到：", root)
+        install(doc, root, registry, args.base_url)
+        print("权重及元数据已校验并放置到：", root)
         if args.import_evaluations:
             import_evaluations(
                 doc,

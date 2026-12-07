@@ -1,5 +1,6 @@
 import io
 import json
+import pytest
 from fastapi.testclient import TestClient
 from PIL import Image
 from algorithm import service
@@ -26,6 +27,58 @@ def fields(mid="yolov8s"):
 
 def test_private_service():
     assert client.get("/v1/models").status_code == 403
+    assert client.post("/v1/enhance", content=image()).status_code == 403
+
+
+@pytest.mark.parametrize(
+    ("max_side", "shape"),
+    [(640, (1, 3, 56, 640)), (480, (1, 3, 40, 480))],
+)
+def test_prepare_upload_validates_format_and_applies_model_once(monkeypatch, max_side, shape):
+    monkeypatch.setattr(service, "TEST_MODE", False)
+    monkeypatch.setattr(service, "DEVICE", "cpu")
+    monkeypatch.setattr(service.enhancement, "MAX_INFERENCE_SIDE", max_side)
+    calls = []
+
+    def brighten(tensor):
+        calls.append(tuple(tensor.shape))
+        return tensor + 20 / 255
+
+    monkeypatch.setattr(service.enhancement, "load_model", lambda *_: brighten)
+    raw = io.BytesIO()
+    Image.new("RGBA", (643, 53), (10, 30, 50, 77)).save(raw, format="PNG")
+    response = client.post(
+        "/v1/enhance", content=raw.getvalue(), headers={**headers, "Content-Type": "image/png"}
+    )
+    assert response.status_code == 200
+    assert response.headers["content-type"] == "image/png"
+    assert calls == [shape]
+    with Image.open(io.BytesIO(response.content)) as prepared:
+        assert prepared.size == (643, 53)
+        assert prepared.getpixel((321, 26)) == (30, 50, 70, 77)
+
+
+def test_prepare_upload_refuses_missing_weights_or_invalid_image(monkeypatch, tmp_path):
+    monkeypatch.setattr(service, "TEST_MODE", False)
+    monkeypatch.setattr(service, "DEVICE", "cpu")
+    monkeypatch.setattr(service, "WWE_UIE_WEIGHTS", tmp_path / "missing.pth")
+    png_headers = {**headers, "Content-Type": "image/png"}
+    assert client.post("/v1/enhance", content=b"invalid", headers=png_headers).status_code == 422
+    wrong_type = client.post(
+        "/v1/enhance", content=image(), headers={**headers, "Content-Type": "image/jpeg"}
+    )
+    assert wrong_type.status_code == 422
+    response = client.post("/v1/enhance", content=image(), headers=png_headers)
+    assert response.status_code == 503
+
+
+def test_prepare_upload_keeps_fixture_images(monkeypatch):
+    monkeypatch.setattr(service, "TEST_MODE", True)
+    raw = image()
+    response = client.post(
+        "/v1/enhance", content=raw, headers={**headers, "Content-Type": "image/png"}
+    )
+    assert response.status_code == 200 and response.content == raw
 
 
 def test_untrained_default_state(monkeypatch, tmp_path):

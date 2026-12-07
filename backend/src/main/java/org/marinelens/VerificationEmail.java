@@ -57,13 +57,14 @@ class VerificationEmail {
     require(testMode || configured, 503, "邮件服务暂不可用，请联系管理员");
   }
 
-  void send(String email, String code) {
+  void send(String email, String code, boolean passwordReset) {
     if (testMode) return;
+    String purpose = passwordReset ? "密码重置" : "邮箱";
     var message = new SimpleMailMessage();
     message.setFrom(from);
     message.setTo(email);
-    message.setSubject("MarineLens 邮箱验证码");
-    message.setText("您的 MarineLens 邮箱验证码为 " + code + "，5 分钟内有效。请妥善保管验证码。");
+    message.setSubject("MarineLens " + purpose + "验证码");
+    message.setText("您的 MarineLens " + purpose + "验证码为 " + code + "，5 分钟内有效。请妥善保管验证码。");
     try {
       sender.send(message);
     } catch (MailException e) {

@@ -3,7 +3,12 @@ import { computed, onBeforeUnmount, reactive, ref, watch } from "vue";
 import { ElMessage } from "element-plus";
 import { api, notify } from "../api";
 
-const props = defineProps<{ codeEndpoint: string; emailLabel?: string }>();
+const props = defineProps<{
+  codeEndpoint: string;
+  emailLabel?: string;
+  emailReadonly?: boolean;
+  sentMessage?: string;
+}>();
 const email = defineModel<string>("email", { required: true });
 const code = defineModel<string>("code", { required: true });
 const emailTestMode = import.meta.env.DEV && import.meta.env.VITE_EMAIL_TEST_MODE === true;
@@ -60,7 +65,7 @@ async function sendCode() {
     if (emailTestMode && typeof result.test_code === "string") {
       testCode.value = result.test_code;
     } else {
-      ElMessage.success("验证码已发送到邮箱");
+      ElMessage.success(props.sentMessage || "验证码已发送到邮箱");
     }
   } catch (error) {
     if (!current.signal.aborted) notify(error);
@@ -84,6 +89,7 @@ onBeforeUnmount(() => {
       autocomplete="email"
       maxlength="254"
       :disabled="sending"
+      :readonly="emailReadonly"
       required
     />
   </el-form-item>

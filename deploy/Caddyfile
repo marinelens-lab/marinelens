@@ -1,0 +1,37 @@
+{
+	default_sni {$MARINELENS_PUBLIC_HOST}
+}
+
+{$MARINELENS_PUBLIC_HOST} {
+	tls {
+		issuer acme {
+			dir https://acme-v02.api.letsencrypt.org/directory
+			profile shortlived
+		}
+	}
+
+	header {
+		>Referrer-Policy same-origin
+		>X-Content-Type-Options nosniff
+	}
+
+	@internal_import path_regexp ^/api/(weights(;[^/]*)?/)?import([;/]|$)
+	route {
+		respond @internal_import 404
+
+		request_body /api/* {
+			max_size 160MiB
+		}
+
+		reverse_proxy /api/* backend:8080 {
+			header_up -Forwarded
+			header_up -X-Real-IP
+			transport http {
+				dial_timeout 10s
+				response_header_timeout 10m
+			}
+		}
+
+		reverse_proxy web:8080
+	}
+}

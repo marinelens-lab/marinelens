@@ -7,6 +7,8 @@ import {
 } from "../api";
 import { findProfileRegion, profileRegionOptions } from "../profileRegions";
 import EmailVerificationFields from "./EmailVerificationFields.vue";
+import FollowListDialog from "./FollowListDialog.vue";
+import PasswordResetForm from "./PasswordResetForm.vue";
 import ProfilePostList from "./ProfilePostList.vue";
 import ProtectedImage from "./ProtectedImage.vue";
 
@@ -20,7 +22,9 @@ const props = defineProps<{
 const emit = defineEmits<{
   saved: [profile: Profile, avatarChanged: boolean];
   "open-post": [postId: string];
+  "open-profile": [userId: string];
   "account-closed": [];
+  "password-recovered": [];
   back: [];
 }>();
 const genderLabels: Record<ProfileGender, string> = {
@@ -37,6 +41,10 @@ const saving = ref(false);
 const editingEmail = ref(false);
 const bindingEmail = ref(false);
 const emailForm = reactive({ email: "", code: "" });
+const editingPassword = ref(false);
+const changingPassword = ref(false);
+const passwordByEmail = ref(false);
+const passwordForm = reactive({ current: "", password: "", confirmation: "" });
 const closeDialog = ref(false);
 const closingAccount = ref(false);
 const closePassword = ref("");
@@ -84,6 +92,14 @@ const stats = ref<CommunityStats | null>(null);
 const statsError = ref(false);
 const followRequest = shallowRef<AbortController>();
 let statsRequest: AbortController | undefined;
+const followDialogOpen = ref(false);
+const followDialogMode = ref<"followers" | "following">("followers");
+
+function openFollowList(mode: "followers" | "following") {
+  if (!props.userId) return;
+  followDialogMode.value = mode;
+  followDialogOpen.value = true;
+}
 
 async function loadStats() {
   statsRequest?.abort();
@@ -164,6 +180,58 @@ function openEditor() {
   form.value = editableDetails(props.ownerProfile);
   setAvatarChange(undefined);
   editing.value = true;
+}
+
+function clearPasswordForm() {
+  passwordForm.current = "";
+  passwordForm.password = "";
+  passwordForm.confirmation = "";
+  passwordByEmail.value = false;
+}
+
+function useEmailPasswordReset() {
+  if (!props.ownerProfile?.email) {
+    ElMessage.warning("请先绑定邮箱，再用邮箱找回密码");
+    return;
+  }
+  clearPasswordForm();
+  passwordByEmail.value = true;
+}
+
+function finishEmailPasswordReset() {
+  editingPassword.value = false;
+  clearPasswordForm();
+  emit("password-recovered");
+}
+
+async function applyPasswordChange() {
+  if (!props.ownerProfile || changingPassword.value) return;
+  if (!passwordForm.current) {
+    ElMessage.warning("请输入原密码");
+    return;
+  }
+  if (passwordForm.password.length < 8 || passwordForm.password.length > 128) {
+    ElMessage.warning("新密码需 8–128 字");
+    return;
+  }
+  if (passwordForm.password !== passwordForm.confirmation) {
+    ElMessage.warning("两次输入的新密码不一致");
+    return;
+  }
+
+  changingPassword.value = true;
+  try {
+    await post("/auth/change-password", {
+      current_password: passwordForm.current,
+      password: passwordForm.password,
+    });
+    editingPassword.value = false;
+    ElMessage.success("密码修改成功");
+  } catch (error) {
+    notify(error);
+  } finally {
+    changingPassword.value = false;
+  }
 }
 
 function openCloseDialog() {
@@ -306,8 +374,22 @@ function chooseAvatar(event: Event) {
       </div>
       <dl v-if="stats" class="profile-stats" aria-label="社区统计">
         <div><dt>获赞</dt><dd>{{ stats.likes_received ?? "—" }}</dd></div>
-        <div><dt>粉丝</dt><dd>{{ stats.followers }}</dd></div>
-        <div><dt>关注</dt><dd>{{ stats.following }}</dd></div>
+        <div class="profile-link-stat">
+          <dt>粉丝</dt>
+          <dd>
+            <button type="button" class="stat-link" aria-label="查看粉丝名单" @click="openFollowList('followers')">
+              {{ stats.followers }}
+            </button>
+          </dd>
+        </div>
+        <div class="profile-link-stat">
+          <dt>关注</dt>
+          <dd>
+            <button type="button" class="stat-link" aria-label="查看关注名单" @click="openFollowList('following')">
+              {{ stats.following }}
+            </button>
+          </dd>
+        </div>
         <div><dt>发布</dt><dd>{{ stats.posts }}</dd></div>
         <div><dt>阅读</dt><dd>{{ stats.views }}</dd></div>
       </dl>
@@ -425,8 +507,50 @@ function chooseAvatar(event: Event) {
         </div>
       </el-form>
       <template #footer>
+        <el-button link type="primary" :disabled="saving" @click="editingPassword = true">
+          修改密码
+        </el-button>
         <el-button :disabled="saving" @click="editing = false">取消</el-button>
         <el-button form="profile-edit-form" type="primary" native-type="submit" :loading="saving">保存资料</el-button>
+      </template>
+    </el-dialog>
+    <el-dialog
+      v-if="ownerProfile"
+      v-model="editingPassword"
+      :title="passwordByEmail ? '邮箱验证修改密码' : '修改密码'"
+      width="min(420px, calc(100vw - 32px))"
+      append-to-body
+      destroy-on-close
+      :close-on-click-modal="false"
+      :close-on-press-escape="!changingPassword"
+      :show-close="!changingPassword"
+      @closed="clearPasswordForm"
+    >
+      <PasswordResetForm v-if="passwordByEmail" :bound-email="ownerProfile.email"
+        @back="clearPasswordForm" @completed="finishEmailPasswordReset" @busy-change="changingPassword = $event" />
+      <el-form v-else id="profile-password-form" label-position="top" :disabled="changingPassword"
+        @submit.prevent="applyPasswordChange">
+        <el-form-item label="原密码" required>
+          <el-input v-model="passwordForm.current" type="password" autocomplete="current-password"
+            maxlength="128" show-password required />
+        </el-form-item>
+        <el-form-item label="新密码" required>
+          <el-input v-model="passwordForm.password" type="password" autocomplete="new-password"
+            minlength="8" maxlength="128" placeholder="8–128 个字符" show-password required />
+        </el-form-item>
+        <el-form-item label="确认新密码" required>
+          <el-input v-model="passwordForm.confirmation" type="password" autocomplete="new-password"
+            maxlength="128" required />
+        </el-form-item>
+      </el-form>
+      <template v-if="!passwordByEmail" #footer>
+        <el-button link type="primary" :disabled="changingPassword" @click="useEmailPasswordReset">
+          忘记密码？
+        </el-button>
+        <el-button :disabled="changingPassword" @click="editingPassword = false">取消</el-button>
+        <el-button form="profile-password-form" type="primary" native-type="submit" :loading="changingPassword">
+          应用新密码
+        </el-button>
       </template>
     </el-dialog>
     <el-dialog
@@ -486,6 +610,14 @@ function chooseAvatar(event: Event) {
           :disabled="!closePassword" :loading="closingAccount">确认注销</el-button>
       </template>
     </el-dialog>
+    <FollowListDialog
+      v-model="followDialogOpen"
+      :user-id="userId"
+      :mode="followDialogMode"
+      :own-profile="!!ownerProfile"
+      @open-profile="emit('open-profile', $event)"
+      @changed="loadStats"
+    />
   </section>
 </template>
 
@@ -587,6 +719,27 @@ function chooseAvatar(event: Event) {
   font-size: clamp(15px, 2.5vw, 22px);
   font-weight: 650;
   overflow-wrap: anywhere;
+}
+.profile-link-stat {
+  position: relative;
+}
+.stat-link {
+  border: 0;
+  background: none;
+  padding: 0;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+  border-bottom: 1px dashed currentColor;
+}
+.stat-link::after {
+  position: absolute;
+  inset: 0;
+  content: "";
+}
+.stat-link:hover,
+.stat-link:focus-visible {
+  color: var(--el-color-primary);
 }
 .profile-stats-status {
   margin: 16px 0 0;

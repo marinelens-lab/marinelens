@@ -13,7 +13,7 @@ import * as echarts from "echarts/core";
 import { PieChart } from "echarts/charts";
 import { TooltipComponent, GraphicComponent } from "echarts/components";
 import { CanvasRenderer } from "echarts/renderers";
-import { api, post, notify, type Profile, type Row } from "./api";
+import { api, expireSession, forgetSession, getSessionToken, notify, post, saveSession, type Profile, type Row } from "./api";
 import ProtectedImage from "./components/ProtectedImage.vue";
 import BoxEditor from "./components/BoxEditor.vue";
 import AdminPanel from "./components/AdminPanel.vue";
@@ -26,6 +26,7 @@ import { chatApi, unreadCount } from "./chatApi";
 import AppIcon from "./components/AppIcon.vue";
 import ModelLibrary from "./components/ModelLibrary.vue";
 import EmailVerificationFields from "./components/EmailVerificationFields.vue";
+import PasswordResetForm from "./components/PasswordResetForm.vue";
 
 echarts.use([PieChart, TooltipComponent, GraphicComponent, CanvasRenderer]);
 
@@ -79,7 +80,7 @@ async function chooseComparison() {
   }
 }
 
-const logged = ref(!!localStorage.getItem("marine-token")),
+const logged = ref(!!getSessionToken()),
   username = ref(localStorage.getItem("marine-user") || "");
 const profile = ref<Profile | null>(null);
 const profileLoading = ref(false);
@@ -87,9 +88,15 @@ const avatarUrl = ref("");
 const displayName = computed(() => profile.value?.display_name || username.value);
 const avatarInitial = computed(() => Array.from(displayName.value)[0]?.toUpperCase() || "?");
 let avatarRequest = 0;
+type AuthMode = "login" | "register" | "reset";
 const loginForm = ref({ username: "", password: "" }),
-  registering = ref(false),
+  authMode = ref<AuthMode>("login"),
   busy = ref(false);
+const waitingForLogin = ref(false);
+const incomingLogin = ref<string | null>(null);
+const decidingLogin = ref(false);
+let loginCheckToken: string | null = null;
+const registering = computed(() => authMode.value === "register");
 const registrationEmail = reactive({ email: "", code: "" });
 const page = ref("surveys"),
   surveys = ref<Row[]>([]),
@@ -101,6 +108,10 @@ const selectedImages = ref<string[]>([]),
   selectedModels = ref<string[]>([]),
   uploads = ref<Row[]>([]),
   confidence = ref(0.25);
+const uploading = ref(false);
+const deletingImage = ref("");
+let imagesRequest = 0;
+let statsRequest = 0;
 type WeightIdentity = { version: string; sha256: string };
 const selectedWeights = ref<Record<string, WeightIdentity>>({});
 function weightIdentity(weight: Row | undefined): WeightIdentity | null {
@@ -296,10 +307,21 @@ async function run(action: () => Promise<any>) {
     notify(e);
   }
 }
-function showRegistration(show: boolean) {
-  registering.value = show;
+function showAuthentication(mode: AuthMode) {
+  if (mode === "reset") loginForm.value.password = "";
+  authMode.value = mode;
   registrationEmail.email = "";
   registrationEmail.code = "";
+}
+async function waitForLogin(requestToken: string): Promise<Row> {
+  waitingForLogin.value = true;
+  const deadline = Date.now() + 95_000;
+  while (Date.now() < deadline) {
+    await new Promise((resolve) => window.setTimeout(resolve, 1500));
+    const result = await post("/auth/login-request-status", { request_token: requestToken });
+    if (result.token) return result;
+  }
+  throw new Error("登录失败：对方未确认，或申请已超时");
 }
 async function authenticate() {
   if (busy.value) return;
@@ -308,12 +330,12 @@ async function authenticate() {
     if (registering.value) {
       await post("/auth/register", { ...loginForm.value, ...registrationEmail });
       ElMessage.success("注册成功，请登录");
-      showRegistration(false);
+      showAuthentication("login");
       return;
     }
-    const user = await post("/auth/login", loginForm.value);
-    localStorage.setItem("marine-token", user.token);
-    localStorage.setItem("marine-user", user.username);
+    let user = await post("/auth/login", loginForm.value);
+    if (user.request_token) user = await waitForLogin(user.request_token);
+    saveSession(user.token, user.username);
     username.value = user.username;
     accountRole.value = user.role;
     accountId.value = user.user_id;
@@ -321,7 +343,38 @@ async function authenticate() {
     loginForm.value.password = "";
     await initialize();
   });
+  waitingForLogin.value = false;
   busy.value = false;
+}
+async function checkIncomingLogin() {
+  const token = getSessionToken();
+  if (!logged.value || !token || document.hidden || loginCheckToken === token) return;
+  loginCheckToken = token;
+  try {
+    const request = await api("/auth/login-request");
+    if (getSessionToken() === token) incomingLogin.value = request.request_id || null;
+  } catch {
+    // Try again on the next poll.
+  } finally {
+    if (loginCheckToken === token) loginCheckToken = null;
+  }
+}
+async function decideIncomingLogin(allow: boolean) {
+  const requestId = incomingLogin.value;
+  const token = getSessionToken();
+  if (!requestId || decidingLogin.value) return;
+  decidingLogin.value = true;
+  await run(async () => {
+    await post("/auth/login-request/decision", { request_id: requestId, allow });
+    if (getSessionToken() !== token) return;
+    incomingLogin.value = null;
+    if (allow) {
+      clearSession();
+      showAuthentication("login");
+    }
+  });
+  decidingLogin.value = false;
+  void checkIncomingLogin();
 }
 function clearSession() {
   mobileNav.value = false;
@@ -338,6 +391,7 @@ function clearSession() {
   logged.value = false;
   accountRole.value = undefined;
   accountId.value = undefined;
+  incomingLogin.value = null;
   notificationUnread.value = 0;
   communityFocusPost.value = undefined;
   communityProfileId.value = undefined;
@@ -349,8 +403,7 @@ function clearSession() {
   profileLoading.value = false;
   avatarRequest++;
   replaceAvatar("");
-  localStorage.removeItem("marine-token");
-  localStorage.removeItem("marine-user");
+  forgetSession();
   images.value = [];
   surveys.value = [];
   records.value = [];
@@ -360,17 +413,34 @@ function clearSession() {
   compareDialog.value = false;
   stats.value = null;
 }
+function handleSessionExpired() {
+  if (!logged.value) return;
+  clearSession();
+  showAuthentication("login");
+  ElMessage.warning("登录已失效，请重新登录");
+}
+function handleSessionStorage(event: StorageEvent) {
+  if (
+    event.storageArea === localStorage &&
+    (event.key === "marine-token" || event.key === null) &&
+    getSessionToken() !== localStorage.getItem("marine-token")
+  ) {
+    handleSessionExpired();
+  }
+}
 async function logout() {
+  const token = getSessionToken();
   await run(async () => {
     await post("/auth/logout", {});
-    clearSession();
+    if (getSessionToken() === token) clearSession();
   });
 }
 async function initialize() {
-  const token = localStorage.getItem("marine-token");
+  const token = getSessionToken();
   await Promise.all([
     api("/auth/me").then((account) => {
-      if (token === localStorage.getItem("marine-token")) {
+      if (token === getSessionToken()) {
+        username.value = account.username;
         accountRole.value = account.role;
         accountId.value = account.user_id;
       }
@@ -414,27 +484,31 @@ function returnToCommunity() {
   window.scrollTo(0, 0);
 }
 async function refreshNotificationBadge() {
-  const token = localStorage.getItem("marine-token");
+  const token = getSessionToken();
   if (!logged.value || !token || document.hidden) return;
   const request = ++notificationRequest;
   try {
     const { unread } = await api("/notifications/unread-count");
-    if (request === notificationRequest && token === localStorage.getItem("marine-token")) {
+    if (request === notificationRequest && token === getSessionToken()) {
       notificationUnread.value = unread;
     }
   } catch {
     // Retry on the next badge refresh.
   }
 }
+function checkVisibleSession() {
+  void refreshNotificationBadge();
+  void checkIncomingLogin();
+}
 async function refreshChatBadges() {
-  const token = localStorage.getItem("marine-token");
+  const token = getSessionToken();
   if (!logged.value || !token || document.hidden || badgePollToken === token) return;
   if (!isAdmin.value && (!canUsePersonalChat.value || chatOpen.value)) return;
   const mode = isAdmin.value ? "support" : "chat";
   badgePollToken = token;
   try {
     const overview = await chatApi.overview(mode);
-    if (token !== localStorage.getItem("marine-token")) return;
+    if (token !== getSessionToken()) return;
     if (mode === "chat" && canUsePersonalChat.value && !chatOpen.value)
       chatUnread.value = unreadCount(overview);
     if (mode === "support" && isAdmin.value) supportUnread.value = unreadCount(overview);
@@ -446,15 +520,15 @@ async function refreshChatBadges() {
 }
 async function loadProfile() {
   if (profileLoading.value) return;
-  const token = localStorage.getItem("marine-token");
+  const token = getSessionToken();
   profileLoading.value = true;
   try {
     const current: Profile = await api("/profile");
-    if (token !== localStorage.getItem("marine-token")) return;
+    if (token !== getSessionToken()) return;
     profile.value = current;
     await loadAvatar();
   } finally {
-    if (token === localStorage.getItem("marine-token")) profileLoading.value = false;
+    if (token === getSessionToken()) profileLoading.value = false;
   }
 }
 async function loadAvatar() {
@@ -490,11 +564,15 @@ async function loadModels() {
     ),
   );
 }
-async function loadImages() {
-  images.value = selectedSurvey.value
-    ? await api(`/surveys/${selectedSurvey.value}/images`)
+async function loadImages(preserveSelection = false) {
+  const request = ++imagesRequest;
+  const surveyId = selectedSurvey.value;
+  const current: Row[] = surveyId ? await api(`/surveys/${surveyId}/images`) : [];
+  if (request !== imagesRequest || surveyId !== selectedSurvey.value) return;
+  images.value = current;
+  selectedImages.value = preserveSelection
+    ? selectedImages.value.filter((id) => current.some((image) => image.id === id))
     : [];
-  selectedImages.value = [];
 }
 function newSurvey(item?: Row) {
   editingSurvey.value = item?.id || "";
@@ -529,76 +607,120 @@ async function deleteSurvey() {
     await loadSurveys();
   });
 }
+async function deleteImage(image: Row) {
+  if (deletingImage.value) return;
+  const surveyId = selectedSurvey.value;
+  deletingImage.value = image.id;
+  try {
+    const confirmed = await ElMessageBox.confirm(
+      `删除「${image.original_name}」会一并删除这张图片的识别和复核记录。`,
+      "删除图片",
+      {
+        type: "warning",
+        confirmButtonText: "删除图片",
+        cancelButtonText: "取消",
+        confirmButtonClass: "el-button--danger",
+      },
+    ).catch(() => false);
+    if (!confirmed) return;
+    await run(async () => {
+      await api(`/images/${encodeURIComponent(image.id)}`, { method: "DELETE" });
+      ElMessage.success("图片已删除");
+      if (selectedSurvey.value === surveyId) {
+        images.value = images.value.filter((item) => item.id !== image.id);
+        selectedImages.value = selectedImages.value.filter((id) => id !== image.id);
+        await Promise.all([loadImages(true), loadStats()]);
+      }
+      if (page.value === "records") await loadRecords();
+    });
+  } finally {
+    deletingImage.value = "";
+  }
+}
+function uploadFile(surveyId: string, token: string, file: File, row: Row) {
+  const data = new FormData();
+  data.append("files", file);
+  row.status = "上传中";
+  return new Promise<Row | null>((resolve) => {
+    const xhr = new XMLHttpRequest();
+    const fail = (message: string) => {
+      row.status = `失败：${message}`;
+      resolve(null);
+    };
+    const unconfirmed = "服务器未确认，请刷新调查后再决定是否重试";
+    xhr.open("POST", `/api/surveys/${encodeURIComponent(surveyId)}/images`);
+    xhr.setRequestHeader("Authorization", `Bearer ${token}`);
+    xhr.responseType = "json";
+    xhr.timeout = 240_000;
+    xhr.upload.onprogress = (event) => {
+      if (event.lengthComputable && event.total)
+        row.progress = Math.min(99, Math.round((event.loaded / event.total) * 100));
+    };
+    xhr.upload.onload = () => {
+      row.progress = 100;
+    };
+    xhr.onload = () => {
+      const response = xhr.response;
+      if (xhr.status === 401) {
+        expireSession(token);
+        return fail("登录已失效，请重新登录");
+      }
+      if (xhr.status !== 200)
+        return fail(typeof response?.error === "string" ? response.error : unconfirmed);
+      const item = Array.isArray(response) ? response[0] : null;
+      if (!item?.ok || !item.image?.id)
+        return fail(typeof item?.error === "string" ? item.error : unconfirmed);
+      row.progress = 100;
+      row.status = "已完成";
+      resolve(item.image);
+    };
+    xhr.onerror = () => fail(`网络连接中断，${unconfirmed}`);
+    xhr.ontimeout = () => fail(`响应超时，${unconfirmed}`);
+    xhr.onabort = () => fail(unconfirmed);
+    xhr.send(data);
+  });
+}
 async function chooseFiles(event: Event) {
   const surveyId = selectedSurvey.value;
-  const input = event.target as HTMLInputElement,
-    files = Array.from(input.files || []);
+  const token = getSessionToken();
+  const input = event.target as HTMLInputElement;
+  const files = Array.from(input.files || []);
   input.value = "";
-  const accepted: { file: File; row: Row }[] = [];
-  for (const file of files) {
-    const row: Row = reactive({
+  if (!files.length || uploading.value || !surveyId || !token) return;
+  const entries = files.map((file) => {
+    const valid = ["image/jpeg", "image/png"].includes(file.type)
+      && file.size > 0 && file.size <= 10 * 1024 * 1024;
+    const row = reactive({
       name: file.name,
       progress: 0,
-      status: "等待上传",
+      status: valid ? "等待上传" : "失败：请选择 10 MB 以内的 JPEG 或 PNG",
     });
-    uploads.value.push(row);
-    if (
-      !["image/jpeg", "image/png"].includes(file.type) ||
-      !file.size ||
-      file.size > 10 * 1024 * 1024
-    ) {
-      row.status = "失败：仅支持 10MB 以内的 JPEG/PNG";
-      continue;
-    }
-    accepted.push({ file, row });
-  }
-  for (let i = 0; i < accepted.length; i += 10) {
-    const chunk = accepted.slice(i, i + 10),
-      data = new FormData();
-    chunk.forEach((v) => {
-      data.append("files", v.file);
-      v.row.status = "上传中";
-    });
-    await new Promise<void>((resolve) => {
-      const xhr = new XMLHttpRequest();
-      xhr.open("POST", `/api/surveys/${surveyId}/images`);
-      xhr.setRequestHeader(
-        "Authorization",
-        `Bearer ${localStorage.getItem("marine-token")}`,
-      );
-      xhr.upload.onprogress = (e) => {
-        if (e.lengthComputable)
-          chunk.forEach(
-            (v) => (v.row.progress = Math.round((e.loaded / e.total) * 100)),
-          );
-      };
-      xhr.onload = () => {
-        try {
-          const response = JSON.parse(xhr.responseText);
-          if (xhr.status !== 200) throw new Error(response.error || "上传失败");
-          response.forEach((r: Row, j: number) => {
-            chunk[j].row.status = r.ok ? "已完成" : `失败：${r.error}`;
-            chunk[j].row.progress = r.ok ? 100 : 0;
-          });
-        } catch (e) {
-          chunk.forEach(
-            (v) =>
-              (v.row.status = `失败：${e instanceof Error ? e.message : "请求异常"}`),
-          );
-        }
-        resolve();
-      };
-      xhr.onerror = () => {
-        chunk.forEach((v) => (v.row.status = "失败：网络连接中断"));
-        resolve();
-      };
-      xhr.send(data);
-    });
-  }
-  await run(async () => {
-    await loadImages();
-    await loadStats();
+    return { file, row, valid };
   });
+  uploads.value.push(...entries.map(({ row }) => row));
+  const pending = entries.filter(({ valid }) => valid);
+  if (!pending.length) return;
+  uploading.value = true;
+  try {
+    for (const { file, row } of pending) {
+      if (getSessionToken() !== token) {
+        row.status = "失败：登录状态已变化";
+        continue;
+      }
+      const image = await uploadFile(surveyId, token, file, row);
+      if (image && selectedSurvey.value === surveyId && getSessionToken() === token) {
+        images.value = [image, ...images.value.filter((item) => item.id !== image.id)];
+      }
+    }
+    if (selectedSurvey.value === surveyId && getSessionToken() === token) {
+      await run(async () => {
+        await loadImages(true);
+        await loadStats();
+      });
+    }
+  } finally {
+    uploading.value = false;
+  }
 }
 async function createTasks() {
   await run(async () => {
@@ -645,13 +767,17 @@ async function retry(task: Row) {
   });
 }
 async function loadStats() {
-  if (!selectedSurvey.value) {
+  const request = ++statsRequest;
+  const surveyId = selectedSurvey.value;
+  if (!surveyId) {
     stats.value = null;
     return;
   }
-  stats.value = await api(
-    `/surveys/${selectedSurvey.value}/stats?scope=${statScope.value}&include_diver=${includeDiver.value}`,
+  const current = await api(
+    `/surveys/${surveyId}/stats?scope=${statScope.value}&include_diver=${includeDiver.value}`,
   );
+  if (request !== statsRequest || surveyId !== selectedSurvey.value) return;
+  stats.value = current;
   await nextTick();
   renderChart();
 }
@@ -865,15 +991,19 @@ watch(page, async (p) => {
   if (p === "rankings") await run(loadBoards);
 });
 onMounted(() => {
-  window.addEventListener("marine-unauthorized", clearSession);
+  window.addEventListener("marine-unauthorized", handleSessionExpired);
+  window.addEventListener("storage", handleSessionStorage);
+  document.addEventListener("visibilitychange", checkVisibleSession);
   window.addEventListener("resize", resized);
   if (logged.value) run(initialize);
   void refreshChatBadges();
+  void checkIncomingLogin();
   badgeTimer = setInterval(() => {
     void refreshChatBadges();
     void refreshNotificationBadge();
   }, 12000);
   timer = setInterval(async () => {
+    void checkIncomingLogin();
     if (!logged.value || pollBusy) return;
     pollBusy = true;
     try {
@@ -893,7 +1023,9 @@ onUnmounted(() => {
   chart.value?.dispose();
   avatarRequest++;
   replaceAvatar("");
-  window.removeEventListener("marine-unauthorized", clearSession);
+  window.removeEventListener("marine-unauthorized", handleSessionExpired);
+  window.removeEventListener("storage", handleSessionStorage);
+  document.removeEventListener("visibilitychange", checkVisibleSession);
   window.removeEventListener("resize", resized);
 });
 </script>
@@ -912,9 +1044,11 @@ onUnmounted(() => {
         <el-button link @click="creditsOpen = true">素材来源</el-button>
       </div>
     </section>
-    <section class="auth-card" :class="{ 'auth-card-register': registering }">
-      <h2>{{ registering ? "创建账户" : "登录工作台" }}</h2>
-      <el-form @submit.prevent="authenticate" label-position="top" :disabled="busy">
+    <section class="auth-card" :class="{ 'auth-card-verification': authMode !== 'login' }">
+      <h2>{{ authMode === "reset" ? "找回密码" : registering ? "创建账户" : "登录工作台" }}</h2>
+      <PasswordResetForm v-if="authMode === 'reset'" @back="showAuthentication('login')"
+        @completed="showAuthentication('login')" />
+      <el-form v-else @submit.prevent="authenticate" label-position="top" :disabled="busy">
         <el-form-item label="用户名">
           <el-input
             v-model="loginForm.username"
@@ -942,11 +1076,24 @@ onUnmounted(() => {
           class="full"
           native-type="submit"
           :loading="busy"
-        >{{ registering ? "注册账户" : "登录" }}</el-button>
+        >{{ registering ? "注册账户" : waitingForLogin ? "等待另一处确认" : "登录" }}</el-button>
       </el-form>
-      <el-button link class="auth-toggle" :disabled="busy" @click="showRegistration(!registering)">
+      <el-button
+        v-if="authMode !== 'reset'"
+        link
+        class="auth-toggle"
+        :disabled="busy"
+        @click="showAuthentication(registering ? 'login' : 'register')"
+      >
         {{ registering ? "已有账户，返回登录" : "还没有账户？注册" }}
       </el-button>
+      <el-button
+        v-if="authMode === 'login'"
+        link
+        class="auth-toggle"
+        :disabled="busy"
+        @click="showAuthentication('reset')"
+      >忘记密码？</el-button>
     </section>
   </main>
   <div v-else class="app-layout" @keydown.esc="mobileNav = false">
@@ -1097,7 +1244,7 @@ onUnmounted(() => {
               <div class="spacer" />
               <el-button text @click="newSurvey(survey)">编辑调查</el-button
               ><el-button text type="danger" @click="deleteSurvey"
-                >删除</el-button
+                >删除调查</el-button
               >
             </div>
             <div class="summary-grid">
@@ -1130,11 +1277,14 @@ onUnmounted(() => {
                     <h2>调查图片</h2>
                     <span class="muted">JPEG / PNG · 单张不超过 10 MB</span>
                   </div>
-                  <label class="el-button el-button--primary upload-label"
+                  <label
+                    class="el-button el-button--primary upload-label"
+                    :class="{ 'is-disabled': uploading }"
                     >上传图片<input
                       type="file"
                       multiple
                       accept="image/jpeg,image/png"
+                      :disabled="uploading"
                       @change="chooseFiles"
                   /></label>
                 </div>
@@ -1152,7 +1302,7 @@ onUnmounted(() => {
                       "
                     /><small>{{ u.status }}</small>
                   </div>
-                  <el-button link @click="uploads = []">收起上传记录</el-button>
+                  <el-button link :disabled="uploading" @click="uploads = []">收起上传记录</el-button>
                 </div>
                 <div v-if="!images.length" class="upload-empty">
                   <span class="upload-icon"
@@ -1172,7 +1322,17 @@ onUnmounted(() => {
                         v-model="selectedImages"
                         :value="im.id"
                         :aria-label="'选择 ' + im.original_name"
-                      /><button class="compare-button" @click="compare(im.id)">
+                      />
+                      <el-button
+                        class="image-delete-button"
+                        type="danger"
+                        plain
+                        size="small"
+                        :aria-label="'删除图片 ' + im.original_name"
+                        :disabled="!!deletingImage"
+                        @click="deleteImage(im)"
+                      >删除图片</el-button>
+                      <button class="compare-button" @click="compare(im.id)">
                         对比结果
                       </button>
                     </div>
@@ -1534,7 +1694,9 @@ onUnmounted(() => {
             :can-close-account="!visitingProfileId && accountRole === 'USER'"
             @saved="updateProfile"
             @open-post="openCommunityPost"
+            @open-profile="openCommunityProfile"
             @account-closed="clearSession"
+            @password-recovered="clearSession"
             @back="returnToCommunity"
           />
           <div v-else class="panel">
@@ -1981,6 +2143,22 @@ onUnmounted(() => {
       ></el-drawer
     >
   </div>
+  <el-dialog
+    :model-value="logged && !!incomingLogin"
+    title="登录确认"
+    width="min(460px,94vw)"
+    :show-close="false"
+    :close-on-click-modal="false"
+    :close-on-press-escape="false"
+  >
+    <p>有人正在尝试登录该账号。是否退出并允许对方登录？</p>
+    <template #footer>
+      <el-button :disabled="decidingLogin" @click="decideIncomingLogin(false)">拒绝</el-button>
+      <el-button type="primary" :loading="decidingLogin" @click="decideIncomingLogin(true)">
+        退出并允许登录
+      </el-button>
+    </template>
+  </el-dialog>
   <el-dialog
     v-model="creditsOpen"
     title="设计与素材来源"

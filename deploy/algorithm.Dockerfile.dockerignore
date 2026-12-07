@@ -1,0 +1,11 @@
+**
+!algorithm/
+!algorithm/__init__.py
+!algorithm/adapters.py
+!algorithm/enhancement.py
+!algorithm/registration.py
+!algorithm/requirements.txt
+!algorithm/service.py
+!algorithm/wwe_uie/
+!algorithm/wwe_uie/LICENSE
+!algorithm/wwe_uie/model.py

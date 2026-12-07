@@ -1,13 +1,19 @@
 {
   "schema_version": 1,
   "release_tag": "ruod-weights-v1",
-  "publication_status": "prepared-not-published",
+  "publication_status": "published",
   "base_url": "https://github.com/marinelens-lab/marinelens/releases/download/ruod-weights-v1",
   "files": [
     {
       "name": "registry.json",
       "bytes": 1516,
       "sha256": "486a727539b33837678b6989ff9b6c01e0b22f594f1de3acaf2d70724d6d0078"
+    },
+    {
+      "name": "wwe-uie-best-model.pth",
+      "bytes": 3046764,
+      "sha256": "36c3e59e556ed69a31e3f83ae7e15b86409eeb951de049ebc2207728c210027d",
+      "url": "https://drive.usercontent.google.com/download?id=1c80kkDbgpLD1MtqVLql1Y1NQVD7IzxiO&export=download&confirm=t"
     },
     {
       "name": "rtdetr-l-ruod-gpu-b8-seed2026-v1.pt",

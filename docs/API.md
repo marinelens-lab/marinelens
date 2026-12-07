@@ -1,6 +1,6 @@
 # REST API 与数据约定
 
-业务入口默认 `http://127.0.0.1:8080/api`，前端由 Vite 同源代理。除发送注册验证码、注册、登录、健康和独立导入端点外均要求 `Authorization: Bearer <token>`，有效期一天、退出撤销。调查、图片、任务、结果、复核、统计和导出均执行用户归属校验；越权资源返回 404。
+业务入口默认 `http://127.0.0.1:8080/api`，前端由 Vite 同源代理。除注册、登录、忘记密码、健康和独立导入端点外均要求 `Authorization: Bearer <token>`，有效期一天、退出撤销。调查、图片、任务、结果、复核、统计和导出均执行用户归属校验；越权资源返回 404。
 
 错误：`{"error":"中文原因","status":400}`；401 登录失效、403 导入凭据、404 不存在/越权、409 版本/状态冲突、413 上传请求过大。批量上传和任务创建采用逐子项结果，整个批次格式错误才直接返回 400。算法错误会保存在任务 error 中。
 
@@ -10,14 +10,20 @@
 | POST | /auth/registration-code | 向 `email` 发送 6 位验证码，返回 `retry_after_seconds`。邮箱已有绑定时返回 409，发送过频返回 429 |
 | POST | /auth/register | `username`、`password`、`email`、`code`。验证成功后创建账号并绑定邮箱 |
 | POST | /auth/login | username,password；返回 token,user_id,username |
+| POST | /auth/password-reset-code | 接收 `email`，对启用账号的绑定邮箱发送 6 位密码重置验证码。返回 `retry_after_seconds` |
+| POST | /auth/password-reset-verify | 接收 `email` 和 `code`。验证通过后消费验证码并返回 5 分钟内有效的 `reset_token` |
+| POST | /auth/reset-password | 接收 `email`、`reset_token` 和新 `password`。更新密码、消费重置凭证并撤销全部会话 |
 | POST | /auth/logout | 撤销当前令牌 |
+| POST | /auth/change-password | 已登录用户提交 `current_password` 和新 `password`。验证原密码后更新密码，保留当前会话并撤销其他会话 |
+| POST | /auth/change-password/email-code、/auth/change-password/email-verify、/auth/change-password/with-email | 编辑资料中使用邮箱修改密码的三个步骤。请求格式与对应的找回密码接口一致，只处理当前登录账号的绑定邮箱 |
 | POST | /auth/close-account | 普通用户提交当前 `password` 以注销自己的账户。验证通过后解除邮箱绑定并撤销该用户的所有会话 |
 | GET | /classes | 0–9 的 english,chinese,group |
 | GET/POST | /surveys | GET 本人列表；POST name,survey_date（YYYY-MM-DD/null）,location,description |
 | PUT/DELETE | /surveys/{id} | 更新字段/级联删除关联资料；处理中任务拒绝删除 |
-| POST | /surveys/{id}/images | multipart `files` 多文件，每批最多 10；返回 `[{ok,image}/{ok:false,file_name,error}]` |
+| POST | /surveys/{id}/images | multipart `files` 多文件，每批最多 10。逐张处理并保存后返回 `[{ok,image}/{ok:false,file_name,error}]` |
 | GET | /surveys/{id}/images | 图片元数据与 sha256、原名、尺寸、来源 |
-| GET | /images/{id}/content | 受保护 PNG 显示副本；存储原文件不变 |
+| GET | /images/{id}/content | 受保护 PNG 显示副本，读取调查中已保存的图片 |
+| DELETE | /images/{id} | 删除本人调查中的指定图片及相关任务、识别结果和复核记录。图片仍有排队或运行中的任务时返回 409 |
 | POST | /tasks | image_ids（1–100）、model_ids（1–2）、confidence（默认 .25）。可传 expected_weights，按模型编号指定 version 与 sha256，权重变化时相应子项返回 status=409 |
 | GET | /tasks | page≥1,size=1–100；返回 items,total,page,size |
 | POST | /tasks/{id}/retry | 仅失败可重试，已固定权重保持一致 |
@@ -53,6 +59,8 @@
 以上仅为**接口格式示意，不是本项目实测**。人工新增 source=manual，confidence=null。模型原始框和复核框格式相同。对图片尺寸、类别、边界和数值有限性分别校验。
 
 算法入口 `/v1/infer`：multipart 字段 request_id,image_id,model_id,weight_version,confidence,file；`X-Internal-Token` 必需。`/v1/models` 同样保护，返回已验证注册文件是否就绪；`/health` 仅暴露运行设备和测试开关。算法异常使用 FastAPI `detail`，后端转换为任务错误。算法服务与业务令牌不混用。
+
+`POST /v1/enhance` 由后端在保存调查图片前调用。请求包含 `X-Internal-Token`，主体为 JPEG 或 PNG 字节，响应保留输入格式和尺寸。生产模式通过 WWE-UIE 生成此后用于识别与导出的图片。测试模式使用夹具字节验证软件流程。
 
 ## 版本与导入
 

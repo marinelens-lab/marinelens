@@ -243,7 +243,7 @@ small {
 .auth-card .el-form-item {
   margin-bottom: 24px;
 }
-.auth-card-register .el-form-item {
+.auth-card-verification .el-form-item {
   margin-bottom: 16px;
 }
 .auth-card .el-input__wrapper {
@@ -758,6 +758,11 @@ small {
   position: absolute;
   left: 10px;
   top: 6px;
+}
+.thumbnail .image-delete-button {
+  position: absolute;
+  top: 8px;
+  right: 8px;
 }
 .thumbnail .el-checkbox__inner {
   width: 18px;
@@ -1864,10 +1869,10 @@ pre {
   .auth-card .el-form-item {
     margin-bottom: 22px;
   }
-  .auth-card-register:before {
+  .auth-card-verification:before {
     margin-bottom: 24px;
   }
-  .auth-card-register .el-form-item {
+  .auth-card-verification .el-form-item {
     margin-bottom: 16px;
   }
   .workspace {
