@@ -1534,6 +1534,7 @@ onUnmounted(() => {
             :can-close-account="!visitingProfileId && accountRole === 'USER'"
             @saved="updateProfile"
             @open-post="openCommunityPost"
+            @open-profile="openCommunityProfile"
             @account-closed="clearSession"
             @back="returnToCommunity"
           />
