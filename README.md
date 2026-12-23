@@ -1,164 +1,305 @@
 # MarineLens
 
-**多模型海洋生物识别与调查资料管理系统**，软件工程专业本科《软件工程原理与实践》课程小组项目。
+**海洋生物识别与调查资料管理系统**
 
-用户创建调查、上传水下图片，选择检测模型识别目标，对比不同模型的结果，人工修正后保存、统计和导出。项目包含前端、业务后端和算法服务三个部分。
+MarineLens 是一个集水下图片管理、多模型目标检测、结果对比、人工复核与统计导出于一体的 Web 应用。用户可以按调查组织图片，使用不同检测模型识别海洋生物，修正预测结果，并将图片、标注和统计资料保存、查询与导出。
 
-## 当前进度
+项目采用前端、业务后端和算法服务分离的架构，支持本机 CPU 推理，也可以将算法服务独立部署到 GPU 环境。项目源于《软件工程原理与实践》课程，面向海洋生物图片识别、模型比较和调查资料整理等使用场景。
 
-截至 **2026-11-23**：
+[快速开始](#快速开始) · [本地开发](#本地开发) · [模型与数据](#模型与数据) · [项目文档](#项目文档)
 
-| 部分 | 状态 |
+## 主要功能
+
+| 功能 | 说明 |
 | --- | --- |
-| 网站业务功能 | 已实现，完成本地联调和固定测试样例验收 |
-| RUOD 数据准备 | 已完成核查、转换、去重和固定划分 |
-| 模型 GPU 检查 | 三模型已通过小样本训练；YOLOv8s、RT-DETR-l 中断续训检查通过 |
-| 正式训练与统一评测 | 三模型均完成 50 轮、单随机种子训练及 4200 图统一测试，最终于 11 月 23 日 00:39 完成 |
-| 真实模型接入与最终验收 | 已完成；三模型真实权重可用，30项真实接口/浏览器检查通过 |
+| 调查与图片管理 | 创建、编辑、删除调查，记录日期、地点和说明；批量上传图片，查看及删除调查影像 |
+| 多模型识别 | 选择一个或两个检测模型，按图片与模型创建独立后台任务，查看运行状态、失败原因并重试 |
+| 识别结果与对比 | 展示目标框、类别、置信度和处理耗时，支持同一图片的双模型结果并排比较 |
+| 人工复核 | 调整检测框、修改类别、删除误检、补充漏检，保存草稿或确认结果，保留原始预测和复核版本 |
+| 查询、统计与导出 | 按调查、模型、类别、时间、任务状态等筛选；按原始预测或复核结果统计，导出 CSV、JSON 和标注图片组成的 ZIP |
+| 模型库与排行榜 | 查看模型及权重版本、运行状态和评测来源；支持单指标、指定类别 AP 和自定义权重的综合排名 |
+| 账号与管理后台 | 邮箱验证注册、登录审批、密码找回、个人资料；管理员管理普通账号、模型信息及权重 |
+| 社区与消息 | 动态、博客、评论回复、关注、点赞、收藏及通知；好友申请、私聊、管理员联系与可配置的 AI 助手 |
 
-测试环境中的固定框和示例指标只用于验证软件流程，不代表模型识别效果。下面的正式指标来自本项目真实训练和统一测试；目前没有“某模型适合模糊或遮挡场景”的稳定实测结论。
+图片上传支持 **JPEG / PNG**，单张不超过 **10 MB**、不超过 **2500 万像素**。上传时由 WWE-UIE 自动处理并保存为调查影像，后续预览、检测、复核和导出使用这份影像，像素尺寸保持一致。
 
-| 模型 | mAP50 | mAP50–95 | Precision | Recall | 平均处理耗时 |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| YOLOv8s | 82.03% | 58.18% | 72.61% | 80.03% | 10.32ms |
-| YOLO11s | 82.65% | 58.73% | 74.65% | 79.89% | 11.48ms |
-| RT-DETR-l | 84.34% | 61.71% | 52.13% | 89.42% | 23.95ms |
+## 使用流程
 
-相同 RUOD 测试集、640/FP32/batch1、RTX 4080 SUPER；AP 使用统一 COCO 协议，P/R 另按置信度 .25、匹配 IoU .5 计算。耗时包含预处理、前向和后处理，排除上传、排队、读盘与模型加载。单种子结果：RT-DETR-l 的 AP 和 Recall 较高，两个 YOLO 更快，YOLO11s 的该工作点 Precision 较高；不把这种取舍解释成已证明场景互补。来源与限制见[第二阶段运行记录](docs/第二阶段进度.md)和[论文结果对照](docs/论文结果对照.md)。
+1. **注册或登录**：普通用户通过邮箱验证码注册；管理员由部署配置初始化。
+2. **建立调查**：填写调查名称，可补充日期、地点和说明。
+3. **上传图片**：将水下图片加入调查，等待图片处理完成。
+4. **选择模型**：在工作台、模型库或排行榜中选择模型，设置置信度并开始识别。
+5. **查看与对比**：在识别记录中查看结果，比较同一图片上不同模型的预测。
+6. **人工复核**：检查类别及检测框，保存草稿或确认复核。
+7. **统计与导出**：选择原始预测或复核结果，导出调查资料。
 
-## 已实现的功能
+调查、图片、任务和复核资料按账号隔离。统计按结果记录累计，同图多个模型会产生多份结果；潜水员默认不计入生物数量，统计时可按需包含。
 
-- **用户与调查**：注册、登录、退出；另一处登录须经当前用户同意。可创建、编辑和查询自己的调查，录入日期、地点与说明。
-- **图片与任务**：单张或批量上传，校验格式、大小和尺寸；选择一个或两个模型创建后台任务，查询状态和失败原因，支持重试及中断恢复。
-- **识别与对比**：展示图片、中文类别、预测框、置信度、目标数量和处理耗时；保存同图不同模型的独立结果并并排查看。
-- **人工复核**：修改类别、移动或调整框、删除误检、补充漏检；保存草稿或确认复核，保留原始预测与复核历史。
-- **查询、统计与导出**：按调查、模型、类别、时间和状态筛选；分别统计原始预测与复核结果，导出 CSV、标注图片和可追溯的 ZIP 文件。
-- **模型库与排名**：管理模型、权重版本、就绪状态和评测来源；支持单指标排名及用户自选指标、权重的综合排名。
-- **社区与个人主页**：发布动态和博客、关注作者、评论与回复、点赞和收藏；个人主页可查看互动统计和历史，点击「关注」或「粉丝」可打开名单，通知可跳转到原帖。
-- **ML Chat**：搜索用户、处理好友申请、私聊与查看历史消息。普通用户可联系管理员和 AI 助手。
+## 系统结构
 
-## 技术栈与目录
-
-| 目录 | 技术与职责 |
-| --- | --- |
-| `frontend/` | Vue 3、TypeScript、Vite、Element Plus、ECharts；页面、图片展示与框编辑 |
-| `backend/` | Java 17、Spring Boot、MySQL、Flyway；用户、调查、文件、任务、结果与评测管理 |
-| `algorithm/` | Python、FastAPI、PyTorch、Ultralytics；模型加载、统一推理与评测实现 |
-| `scripts/` | 启动、数据准备、训练、续训、评测、权重登记、指标导入与测试入口 |
-| `configs/` | 训练配方、权重注册示例和数据库容器配置 |
-| `docs/` | 需求设计、数据库、API、运行说明、测试证据与实验记录 |
-
-前端调用业务后端；后端通过 HTTP 将图片交给算法服务。算法服务可放在 GPU 服务器上，调用地址、设备、文件目录和模型目录通过配置指定。处理后的调查图片、导出文件和权重保存在服务器目录，业务记录保存在 MySQL。
-
-## 首版模型与数据
-
-三个模型统一使用 **Ultralytics 8.3.221** 接入，在相同 RUOD 划分上训练和比较。
-
-| 模型 | 接口 | 迁移学习初始化 |
-| --- | --- | --- |
-| YOLOv8s | `YOLO` | `yolov8s.pt` |
-| YOLO11s | `YOLO` | `yolo11s.pt` |
-| RT-DETR-l | `RTDETR` | `rtdetr-l.pt` |
-
-这些初始化权重来自 COCO 预训练。网站正式识别使用本项目在 RUOD 上训练的十类权重，并核对模型、版本和 SHA256；初始化文件不能直接标为可用的水下模型。
-
-RUOD 包含海参、海胆、扇贝、海星、鱼类、珊瑚、潜水员、乌贼/墨鱼、海龟和水母。英文类别以实际标注为准，其中珊瑚为 `corals`；潜水员归“其他目标”，默认不计入生物数量统计。
-
-本项目清理并固定后的划分：
-
-| 训练集 | 验证集 | 测试集 |
-| --- | --- | --- |
-| 6822 张 | 1706 张 | 4200 张 |
-
-保留官方测试集，从训练部分剔除损坏图片、无效标注及检测到的重复或跨集近似图片，再按图片组划分训练与验证集，保存清单和指纹。具体规则与局限见[数据与评测](docs/数据与评测.md)。
-
-统一评测输出 mAP50、mAP50–95、各类别 AP、Precision、Recall 和平均单图处理耗时。AP 与固定置信度工作点的 P/R 分开计算；榜单仅比较相同数据版本、协议和计时条件下的结果。
-
-## 本地运行
-
-需要 Java 17、Node.js 20.19+、Python 3.12 和 MySQL 8.4。首次在新机器运行，请先按[运行与配置](docs/运行与配置.md)安装依赖、初始化数据库、配置 `.env` 并构建前后端。
-
-已配置好的 WSL 开发环境，在仓库根目录启动：
-
-```bash
-bash scripts/start_local.sh
+```mermaid
+flowchart LR
+    Browser[浏览器 / Vue] -->|REST API| Backend[业务后端 / Spring Boot]
+    Backend --> Database[(MySQL)]
+    Backend --> Storage[图片与导出文件]
+    Backend -->|HTTP 图片处理与推理| Algorithm[算法服务 / FastAPI]
+    Algorithm --> Weights[检测权重 / WWE-UIE 权重]
+    Evaluation[离线评测结果] -->|登记与导入| Backend
 ```
 
-也可以在 Windows 的仓库根目录运行 `start.cmd` 启动已配置的 WSL 开发环境。
+| 部分 | 技术 | 职责 |
+| --- | --- | --- |
+| 前端 | Vue 3、TypeScript、Vite、Element Plus、ECharts | 图片展示、任务操作、框编辑、模型比较与业务页面 |
+| 业务后端 | Java 17、Spring Boot、MySQL、Flyway | 账号权限、调查资料、文件存储、任务调度、复核与评测管理 |
+| 算法服务 | Python 3.12、FastAPI、PyTorch、Ultralytics | 图片处理、模型加载、统一推理及权重校验 |
+| 部署 | Docker Compose、Nginx；HTTPS 可选 Caddy | 服务编排、静态页面、API 代理与持久化存储 |
 
-访问 `http://localhost:5173`，自行注册账户。安装正式权重后，默认使用本机 CPU 推理。`Ctrl+C` 停止脚本启动的服务。
+浏览器通过业务后端访问系统。算法服务通过 HTTP 接收图片，不要求与后端共享图片目录；模型权重存放在算法服务的权重目录，业务记录保存于 MySQL。
 
-数据库连接、Java/Python 路径、算法地址、内部凭据、存储目录和设备配置见 [`.env.example`](.env.example)。数据集、权重、上传文件和真实密钥不提交 Git；少量审计日志与测试截图保存在 `docs/` 供验收追溯。
+## 快速开始
 
-### 注册与邮箱绑定
+以下使用仓库提供的 **Docker Compose CPU 部署**。需要安装 Docker Engine、Docker Compose v2 和 Python 3；Python 仅用于运行权重下载脚本。使用已有权重识别图片无需下载训练数据集。
 
-注册时填写邮箱并输入收到的 6 位验证码。一个邮箱只能绑定一个账号。已登录用户可在「个人主页 → 编辑资料」绑定邮箱或换绑，验证码发到新邮箱。手机号可以在个人资料里填写或清空，作为仅本人可见的联系方式。
+### 1. 获取代码与配置
 
-忘记密码时，从登录页进入「忘记密码？」，用绑定邮箱接收验证码并设置新密码。重置成功后需要重新登录。
+```bash
+git clone https://github.com/marinelens-lab/marinelens.git
+cd marinelens
+cp deploy/.env.example deploy/.env
+```
 
-已登录用户可在「个人主页 → 编辑资料 → 修改密码」验证原密码，再应用新密码。忘记原密码时，可在同一窗口改用已绑定的邮箱验证。
+编辑 `deploy/.env`：
 
-后端通过 SMTP 发送验证码，有效期 5 分钟。QQ 邮箱默认使用 `smtp.qq.com:465` 和 SSL/TLS。在本地 `.env` 中填写完整的发件邮箱 `ML_EMAIL_SMTP_USERNAME` 和 SMTP 授权码 `ML_EMAIL_SMTP_PASSWORD`，然后重启后端。其他支持 SMTPS 的邮箱可配置 `ML_EMAIL_SMTP_HOST` 和 `ML_EMAIL_SMTP_PORT`。 [QQ 邮箱授权码说明](https://help.mail.qq.com/detail/106/985)
+| 配置项 | 用途 |
+| --- | --- |
+| `MYSQL_ROOT_PASSWORD`、`DB_PASSWORD` | 必填，分别设置数据库 root 和应用账号密码 |
+| `ALGORITHM_TOKEN`、`IMPORT_TOKEN` | 必填，分别用于内部算法调用和评测导入，设置独立的随机值 |
+| `MARINELENS_ADMIN_USERNAME`、`MARINELENS_ADMIN_PASSWORD` | 需要管理员账号时一并填写；首次启动自动创建，用户名应尚未被普通用户注册 |
+| `ML_EMAIL_SMTP_USERNAME`、`ML_EMAIL_SMTP_PASSWORD` | 注册、邮箱验证和密码找回需要；填写发件邮箱与 SMTP 授权码 |
+| `ML_EMAIL_SMTP_HOST`、`ML_EMAIL_SMTP_PORT` | SMTP 服务器，默认使用 QQ 邮箱的 SMTPS 连接 |
+| `MARINELENS_HTTP_BIND`、`MARINELENS_HTTP_PORT` | 网站监听地址及端口，默认 `0.0.0.0:8088`；仅本机访问时将地址设为 `127.0.0.1` |
+| `MARINELENS_WEIGHTS_DIR` | 可选，独立权重目录，建议填写绝对路径；默认使用仓库下的 `weights/` |
 
-### 获取正式模型权重
+系统没有预置的登录账号和密码。管理员初始化配置用于创建账号，已存在账号的密码通过账号管理功能维护。
 
-在仓库根目录运行以下命令，下载并校验三份 RUOD 识别权重和 WWE-UIE 调查图片增强权重。Linux 和 macOS 可用 `python3`。
+### 2. 下载模型权重
+
+在仓库根目录运行：
+
+```bash
+python3 scripts/download_weights.py --model-dir weights
+```
+
+脚本下载三个 RUOD 检测模型、相应元数据、注册表和 WWE-UIE 增强权重，校验文件大小与 SHA256，并复用已有的正确文件。如设置了独立权重目录，下载目录应与 `MARINELENS_WEIGHTS_DIR` 指向同一位置。
+
+增强权重来自作者的公开下载地址，检测权重来自项目的 GitHub Release。下载、离线安装与文件冲突处理见[权重安装说明](docs/模型权重下载.md)。
+
+### 3. 构建并启动
+
+以下命令在同一个 Bash 终端中执行：
+
+```bash
+compose() {
+  docker compose --env-file deploy/.env -f deploy/compose.yaml "$@"
+}
+
+compose config --quiet
+compose build
+compose run --rm --no-deps --user 0 algorithm chown -R 10002:10002 /weights
+compose up -d --wait
+compose ps
+```
+
+`/weights` 对应上一节准备的宿主机权重目录。算法容器以 `10002:10002` 运行，设置目录权限后才能通过管理后台新增权重。首次启动时，Flyway 自动创建数据库表。
+
+### 4. 登记权重与评测
+
+首次使用新数据库时，在同一终端中导入项目随附的三份评测文件，同时登记对应权重：
+
+```bash
+for model in yolov8s yolo11s rtdetr-l; do
+  compose exec -T backend sh -c '
+    curl -fsS -H "X-Import-Token: $IMPORT_TOKEN" \
+      -H "Content-Type: application/json" --data-binary @- \
+      http://127.0.0.1:8080/api/import
+  ' < "docs/evidence-gpu/partial-results/$model-evaluation.json" || break
+done
+```
+
+访问 **<http://localhost:8088>**，注册或使用初始化的管理员账号登录，在模型库确认模型状态后即可创建识别任务。权重文件已下载与数据库已登记是两个步骤，两者都完成后模型才能用于识别。
+
+MySQL 数据及调查文件保存在独立 Docker 数据卷中，模型文件保存在挂载的权重目录。查看服务日志或停止服务：
+
+```bash
+compose logs --tail=100 backend algorithm
+compose down
+```
+
+域名、HTTPS、持久化及部署维护说明见 [Docker 部署文档](deploy/README.md)。
+
+## 本地开发
+
+本地开发使用 Java 17、Maven 3.9+、Node.js 20.19+、Python 3.12 和 MySQL 8.4。以下为 Linux / WSL 的基础步骤。
+
+### 安装依赖
+
+在仓库根目录创建 Python 环境，安装 CPU 推理依赖并构建应用：
+
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install torch==2.6.0 torchvision==0.21.0 --index-url https://download.pytorch.org/whl/cpu
+python -m pip install -r algorithm/requirements.txt
+npm --prefix frontend ci
+npm --prefix frontend run build
+mvn -f backend/pom.xml -B package
+cp .env.example .env
+```
+
+### 配置数据库与路径
+
+在 MySQL 中创建应用数据库和专用账号，示例密码请替换为自己的密码：
+
+```sql
+CREATE DATABASE marinelens CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+CREATE USER 'marinelens'@'127.0.0.1' IDENTIFIED BY 'replace_with_your_password';
+GRANT ALL ON marinelens.* TO 'marinelens'@'127.0.0.1';
+```
+
+根目录 `.env` 用于本地开发，`deploy/.env` 用于 Docker 部署。请在根目录 `.env` 中配置：
+
+- `DB_URL`、`DB_USER`、`DB_PASSWORD`：与本机数据库地址、端口和专用账号一致。
+- `JAVA_HOME`、`PYTHON`：本机 JDK 17 和 Python 虚拟环境的绝对路径；`PYTHON` 指向刚创建的 `.venv/bin/python`。
+- `MODEL_DIR`、`MODEL_MANIFEST`、`STORAGE_DIR`：权重目录、注册表路径及调查文件目录，建议使用绝对路径。
+- `ALGORITHM_TOKEN`、`IMPORT_TOKEN` 及 SMTP 配置：作用与 Docker 配置相同；管理员和 AI 助手按需启用。
+
+### 下载权重并运行
 
 ```bash
 python scripts/download_weights.py
+bash scripts/dev.sh
 ```
 
-首次使用新数据库时，启动后端后追加 `--import-evaluations`，登记权重和评测记录。 [权重下载说明](docs/模型权重下载.md)
-
-上传成功后，缩略图、识别、复核和导出均读取 WWE-UIE 处理后的图片，像素尺寸保持一致。算法服务可通过 `WWE_UIE_WEIGHTS` 指定权重路径，或用 `WWE_UIE_MAX_SIDE` 调整增强模型的输入长边上限。 [参数说明](docs/模型权重下载.md) · [WWE-UIE 官方项目](https://github.com/chingheng0808/WWE-UIE)
-
-### 管理后台
-
-首次创建管理员时，在后端启动环境中设置 `MARINELENS_ADMIN_USERNAME` 和 `MARINELENS_ADMIN_PASSWORD`，使用尚未注册的用户名。管理员登录后可在「管理后台」管理账号、编辑公开联系方式、回复用户在 ML Chat 发来的消息，以及新增、编辑、下架和恢复模型。下架模型会移出模型库和新任务选项，历史任务和评测仍可查看。
-
-新增模型支持 YOLO 和 RT-DETR 适配器。管理员可在「模型管理」上传可信的 RUOD 十类正式权重与对应 JSON，核对文件指纹、目标类别和试推理结果，再查看登记状态。离线环境也可以使用 `scripts/register_weight.py`，模型编号与适配器须与目录一致。[权重接入流程](docs/GPU服务器交接.md)
-
-### ML Chat 与 AI 助手
-
-普通用户点击右下角气泡打开 ML Chat 浮动窗口。拖动标题栏可移动窗口，拉动边缘或四角可调整大小，也可以用标题栏的按钮最大化和还原。管理员在「管理后台 → 用户会话」查看和回复消息。
-
-在仓库根目录的 `.env` 中填写以下设置，然后重启后端。`.env` 已由 Git 忽略。
-
-```dotenv
-ML_CHAT_AI_API_KEY=
-ML_CHAT_AI_BASE_URL=https://api.deepseek.com
-ML_CHAT_AI_MODEL=deepseek-chat
-```
-
-把 API 密钥粘贴到根目录 `.env` 的 `ML_CHAT_AI_API_KEY=` 后面。默认使用 DeepSeek，也可配置其他兼容 OpenAI Chat Completions 的服务。填写服务商的基础地址，后端会自动追加 `/chat/completions`。AI 助手会将该会话所需的近期消息发送给配置的服务商以生成回复。
-
-助手会参考项目随附的操作手册及当前页面，说明功能入口、操作步骤和排查方式。菜单、按钮或流程变更时，可同步更新[助手操作手册](backend/src/main/resources/ml-chat-guide.md)并重新构建后端。
-
-## 测试与验收
-
-项目已执行后端单元测试、真实 MySQL 接口测试、浏览器流程测试及 CPU/GPU 小规模检查。测试覆盖权限、上传失败、任务部分失败、重试与恢复、复核坐标和持久化、统计导出及排名规则。第一阶段验收记录包含 78 项通过的检查，后续 GPU 检查单独记录。
-
-在依赖已配置的环境中，可从仓库根目录执行：
+脚本启动算法服务、后端和前端，默认访问 **<http://localhost:5173>**。后端默认端口 `8080`，算法服务默认端口 `8000`。在另一个已激活同一 Python 环境的终端中登记权重与评测：
 
 ```bash
-(cd backend && mvn test)
-(cd frontend && npm run build)
-# 使用已安装 algorithm/requirements-dev.txt 的 Python 环境
-python -m pytest -q algorithm/tests
+python scripts/download_weights.py --import-evaluations
 ```
 
-夹具接口与浏览器测试需先启动独立测试环境。完整命令、结果与截图见[第一阶段验收](docs/第一阶段验收.md)。正式权重接入后的“上传 → 识别 → 对比 → 复核 → 统计 → 导出 → 重新打开”已在普通环境通过30项真实检查，另有17项Python回归测试和前端构建通过，见[首版验收](docs/首版验收.md)。网站本轮使用CPU推理，榜单保留原GPU离线评测，两者耗时分别记录。
+`Ctrl+C` 停止本次启动的服务。`scripts/start_local.sh` 和 `start.cmd` 适用于已经配置好配套本地 MySQL 工具的开发环境；自行管理数据库时使用 `scripts/dev.sh`。
+
+GPU 推理需要安装与设备及 CUDA 环境匹配的依赖，再配置 `INFERENCE_DEVICE` 和算法服务地址。仓库提供的 Docker 基础配置使用 CPU。环境变量及独立进程启动说明见[运行与配置](docs/运行与配置.md)。
+
+## 模型与数据
+
+### 检测模型
+
+| 模型 | 适配器 | 检测类别 |
+| --- | --- | --- |
+| YOLOv8s | Ultralytics `YOLO` | RUOD 十类 |
+| YOLO11s | Ultralytics `YOLO` | RUOD 十类 |
+| RT-DETR-l | Ultralytics `RTDETR` | RUOD 十类 |
+
+检测服务使用在 RUOD 上训练的项目权重。模型库分别展示运行可用状态与评测状态，任务记录实际使用的权重版本与文件指纹。管理员可以通过已有 YOLO / RT-DETR 适配器扩展兼容模型；其他框架需要增加推理适配，并保持系统约定的检测输出格式。
+
+WWE-UIE 是上传流程中的图像增强组件，增强权重与检测模型权重分别管理。
+
+### 类别与数据划分
+
+| ID | 类别 | 英文标注 |
+| ---: | --- | --- |
+| 0 | 海参 | `holothurian` |
+| 1 | 海胆 | `echinus` |
+| 2 | 扇贝 | `scallop` |
+| 3 | 海星 | `starfish` |
+| 4 | 鱼类 | `fish` |
+| 5 | 珊瑚 | `corals` |
+| 6 | 潜水员 | `diver` |
+| 7 | 乌贼 / 墨鱼 | `cuttlefish` |
+| 8 | 海龟 | `turtle` |
+| 9 | 水母 | `jellyfish` |
+
+项目训练与评测使用清理后固定的 RUOD 划分：训练集 **6822** 张、验证集 **1706** 张、测试集 **4200** 张。数据清理、划分与统一评测规则见[数据与评测](docs/数据与评测.md)。数据集本体不包含在仓库中。
+
+<details>
+<summary>查看 RUOD 基线评测结果</summary>
+
+| 模型 | mAP@0.5 | mAP@0.5:0.95 | Precision | Recall | 平均单图耗时 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| YOLOv8s | 82.03% | 58.18% | 72.61% | 80.03% | 10.32 ms |
+| YOLO11s | 82.65% | 58.73% | 74.65% | 79.89% | 11.48 ms |
+| RT-DETR-l | 84.34% | 61.71% | 52.13% | 89.42% | 23.95 ms |
+
+测试条件为同一 RUOD 测试集、640 输入、FP32、batch 1、RTX 4080 SUPER。AP 使用统一 COCO 评测协议；Precision / Recall 在置信度 0.25、匹配 IoU 0.5 的工作点计算。耗时包含预处理、前向推理及后处理，排除上传、排队、读盘和模型加载；结果来自单随机种子训练。
+
+榜单精度来自固定测试集离线评测，上传图片的处理耗时来自实际运行。表中测试条件与网站默认的 CPU 推理及上传增强流程不同，不能直接用该耗时估算网站的整条请求耗时。各类别 AP50–95、训练配置和完整评测元数据见 [YOLOv8s](docs/evidence-gpu/partial-results/yolov8s-evaluation.json)、[YOLO11s](docs/evidence-gpu/partial-results/yolo11s-evaluation.json) 和 [RT-DETR-l](docs/evidence-gpu/partial-results/rtdetr-l-evaluation.json)。
+
+</details>
+
+## 可选配置
+
+### 管理员与账号
+
+管理员账号通过 `MARINELENS_ADMIN_USERNAME` 和 `MARINELENS_ADMIN_PASSWORD` 初始化，可管理普通账号、模型信息、权重及用户会话。普通用户通过邮箱验证码注册，可在个人主页管理资料、邮箱和密码。
+
+同一账号已有活跃会话时，新登录需要由原会话确认；旧会话允许登录后会退出。邮箱验证码、密码找回与换绑邮箱依赖部署时配置的 SMTP 服务。
+
+### AI 助手
+
+AI 助手使用可配置的 OpenAI Chat Completions 兼容服务，在对应启动方式的 `.env` 中设置：
+
+```dotenv
+ML_CHAT_AI_BASE_URL=https://api.deepseek.com
+ML_CHAT_AI_MODEL=deepseek-chat
+ML_CHAT_AI_API_KEY=
+```
+
+基础地址不包含 `/chat/completions`，配置后重启后端。AI 助手会将所需的近期对话发送给所配置的服务商，结合随附的[操作手册](backend/src/main/resources/ml-chat-guide.md)回答使用问题；未配置密钥时，其他业务功能仍可运行。
+
+## 目录结构
+
+```text
+marinelens/
+├── frontend/     # Vue 页面、图片展示与交互
+├── backend/      # 业务接口、数据库迁移、权限与任务调度
+├── algorithm/    # 图片增强、模型适配、推理与评测
+├── configs/      # 模型配方、权重清单与配置示例
+├── deploy/       # Docker Compose、镜像构建与网关配置
+├── scripts/      # 开发启动、下载、训练、评测和检查工具
+└── docs/         # 设计、API、部署说明与测试资料
+```
+
+## 开发检查
+
+安装相应开发依赖后，在仓库根目录执行：
+
+```bash
+mvn -f backend/pom.xml test
+npm --prefix frontend run build
+python -m pip install -r algorithm/requirements-dev.txt
+python -m pytest -q algorithm/tests
+python scripts/test_download_weights.py -v
+```
+
+接口与浏览器测试需要单独准备测试数据库和服务环境。测试脚本及环境说明见[测试文档](docs/第一阶段验收.md)。
 
 ## 项目文档
 
-- [需求、架构与数据库设计](docs/需求与设计.md)
+- [需求、系统架构与数据库设计](docs/需求与设计.md)
 - [REST API 与数据约定](docs/API.md)
-- [本地运行与配置](docs/运行与配置.md)
+- [本地运行与环境配置](docs/运行与配置.md)
+- [Docker 与 HTTPS 部署](deploy/README.md)
+- [权重下载、校验与登记](docs/模型权重下载.md)
 - [数据准备与统一评测](docs/数据与评测.md)
-- [第一阶段验收与测试证据](docs/第一阶段验收.md)
-- [首版真实模型验收与启动](docs/首版验收.md)
-- [GPU 训练与接入操作说明](docs/GPU服务器交接.md)
-- [第二阶段实际运行记录](docs/第二阶段进度.md)
-- [演示流程与成员分工模板](docs/演示与成员分工.md)
+- [训练及权重接入](docs/GPU服务器交接.md)
+- [应用操作手册](backend/src/main/resources/ml-chat-guide.md)
 
-数据与第三方实现来源：[RUOD](https://github.com/xiaoDetection/RUOD)、[Ultralytics](https://github.com/ultralytics/ultralytics)、[RT-DETR](https://github.com/lyuwenyu/RT-DETR)、[COCO 评测协议](https://cocodataset.org/dataset/detection-eval.htm)。第三方代码、模型和数据遵循各自的许可与使用条款。
+## 致谢与资源
+
+- [RUOD](https://github.com/xiaoDetection/RUOD)：水下目标检测数据集。
+- [Ultralytics](https://github.com/ultralytics/ultralytics)：YOLO 与 RT-DETR 推理接口。
+- [RT-DETR](https://github.com/lyuwenyu/RT-DETR)：实时目标检测方法。
+- [WWE-UIE](https://github.com/chingheng0808/WWE-UIE)：水下图像增强实现与预训练权重。
+- [COCO](https://cocodataset.org/dataset/detection-eval.htm)：目标检测评测协议。
+
+第三方代码、权重和数据集遵循各自的许可及使用条款。界面摄影与素材署名见[素材来源](docs/task1/设计与素材来源.md)。
